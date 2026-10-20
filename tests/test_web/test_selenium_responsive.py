@@ -76,6 +76,25 @@ def _ensure_guest_mode(driver):
         pass
 
 
+def test_spec22_operator_controls_header_and_fleet_filter(driver):
+    driver.get("http://localhost:8000/cop")
+    _ensure_guest_mode(driver)
+
+    driver.set_window_size(1440, 900)
+    assert driver.find_element(By.ID, "profile-switcher")
+    header = driver.find_element(By.TAG_NAME, "header")
+    assert header.rect["height"] <= 64, f"Header wrapped at 1440x900, height={header.rect['height']}"
+
+    driver.set_window_size(390, 844)
+    header = driver.find_element(By.TAG_NAME, "header")
+    assert header.rect["height"] <= 64, f"Header wrapped at 390x844, height={header.rect['height']}"
+
+    fleet_btn = driver.find_element(By.ID, "fleet-active-only")
+    assert fleet_btn.is_displayed()
+    fleet_btn.click()
+    assert fleet_btn.get_attribute("aria-pressed") == "true"
+
+
 @pytest.mark.parametrize("width,height,label", VIEWPORTS)
 def test_header_and_clock_sit_on_one_line_across_aspect_ratios(driver, width, height, label):
     driver.set_window_size(width, height)

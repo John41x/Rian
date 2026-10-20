@@ -36,6 +36,116 @@ _LAND_COVER_ALIASES: Dict[str, str] = {
 
 _VEHICLE_PASSABLE_LAND_COVER = frozenset({"road_graded", "two_track"})
 
+LIVESTOCK = frozenset({EntityClass.COW, EntityClass.HORSE})
+_LIVESTOCK_STRINGS = frozenset({"sheep", "calf"})
+
+
+def is_livestock_entity(entity_class: Optional[Union[EntityClass, str]]) -> bool:
+    """True for cow/horse enums and legacy string classes sheep/calf."""
+    if entity_class is None:
+        return False
+    if isinstance(entity_class, EntityClass):
+        return entity_class in LIVESTOCK
+    return str(entity_class).lower() in _LIVESTOCK_STRINGS | {"cow", "horse"}
+
+
+def bovine_speed_kmh(slope_deg: Union[float, np.ndarray]) -> np.ndarray:
+    v_base = 4.2
+    slope = np.asarray(slope_deg, dtype=np.float64)
+    tan_theta = np.tan(np.deg2rad(slope))
+    return v_base * np.exp(-4.8 * tan_theta ** 2)
+
+
+def bovine_slope_impedance(slope_deg: Union[float, np.ndarray]) -> np.ndarray:
+    """Dimensionless multiplier relative to flat bovine speed (higher on steeper slopes)."""
+    slope = np.asarray(slope_deg, dtype=np.float64)
+    flat_v = bovine_speed_kmh(0.0)
+    v = bovine_speed_kmh(slope)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        multiplier = np.where(v > 0, flat_v / v, INF)
+    multiplier = np.where(np.abs(slope) > 30.0, INF, multiplier)
+    return multiplier
+
+
+def bovine_seconds_per_meter(slope_deg: Union[float, np.ndarray]) -> np.ndarray:
+    slope = np.asarray(slope_deg, dtype=np.float64)
+    v_kmh = bovine_speed_kmh(slope)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        impedance = np.where(v_kmh > 0, 3.6 / v_kmh, INF)
+    return np.where(np.abs(slope) > 30.0, INF, impedance)
+
+
+def compute_thermal_hillshade(
+    elevation_grid: np.ndarray,
+    resolution_m: float,
+    sun_azimuth_deg: float,
+    sun_altitude_deg: float,
+) -> np.ndarray:
+    dz_dy, dz_dx = np.gradient(elevation_grid, resolution_m, resolution_m)
+    slope_rad = np.arctan(np.hypot(dz_dx, dz_dy))
+    theta = slope_rad
+    aspect_rad = np.arctan2(dz_dx, -dz_dy)
+    alpha_deg = np.mod(np.rad2deg(aspect_rad), 360.0)
+
+    gamma = np.deg2rad(sun_altitude_deg)
+    phi_sun = np.deg2rad(sun_azimuth_deg)
+    alpha = np.deg2rad(alpha_deg)
+
+    i_solar = (
+        np.sin(gamma) * np.cos(theta)
+        + np.cos(gamma) * np.sin(theta) * np.cos(phi_sun - alpha)
+    )
+    i_solar = np.maximum(0.0, i_solar)
+    i_solar = np.where(np.isfinite(i_solar), i_solar, 0.0)
+    return np.clip(i_solar, 0.0, 1.0)
+
+
+def thermal_friction_multiplier(
+    hillshade: np.ndarray,
+    sun_altitude_deg: float,
+) -> np.ndarray:
+    if sun_altitude_deg <= 15:
+        return np.ones_like(hillshade, dtype=np.float64)
+    mult = np.ones_like(hillshade, dtype=np.float64)
+    mult = np.where(hillshade < 0.4, 0.75, mult)
+    mult = np.where(hillshade >= 0.75, 1.5, mult)
+    return mult
+
+
+def compute_water_attraction_field(
+    grid_shape: tuple[int, ...],
+    center_lon: float,
+    center_lat: float,
+    water_points: list,
+    resolution_m: float = 10.0,
+) -> np.ndarray:
+    if not water_points:
+        return np.ones(grid_shape, dtype=np.float64)
+
+    rows, cols = grid_shape[0], grid_shape[1]
+    half_r = (rows - 1) / 2.0
+    half_c = (cols - 1) / 2.0
+    row_idx = np.arange(rows, dtype=np.float64)
+    col_idx = np.arange(cols, dtype=np.float64)
+    north_m = (half_r - row_idx) * resolution_m
+    east_m = (col_idx - half_c) * resolution_m
+    yy, xx = np.meshgrid(north_m, east_m, indexing="ij")
+
+    m_per_deg_lat = 111320.0
+    m_per_deg_lon = 111320.0 * np.cos(np.deg2rad(center_lat))
+    cell_lon = center_lon + xx / m_per_deg_lon
+    cell_lat = center_lat + yy / m_per_deg_lat
+
+    d_min = np.full(grid_shape, np.inf, dtype=np.float64)
+    for w_lon, w_lat in water_points:
+        dlon = (cell_lon - w_lon) * m_per_deg_lon
+        dlat = (cell_lat - w_lat) * m_per_deg_lat
+        dist = np.hypot(dlon, dlat)
+        d_min = np.minimum(d_min, dist)
+
+    m_water = 1.0 - 0.35 * np.exp(-d_min / 250.0)
+    return m_water.astype(np.float64)
+
 
 def land_cover_multiplier(tag: str) -> float:
     """Return C_land for a surface classification tag."""
@@ -107,6 +217,12 @@ def compute_friction_surface(
     land_cover: Union[str, np.ndarray] = "pasture",
     travel_mode: str = "foot",
     entity_class: Optional[EntityClass] = None,
+    sun_azimuth_deg: Optional[float] = None,
+    sun_altitude_deg: Optional[float] = None,
+    water_points: Optional[list] = None,
+    center_lon: Optional[float] = None,
+    center_lat: Optional[float] = None,
+    resolution_m: float = 10.0,
 ) -> np.ndarray:
     """
     Build a 2D friction surface (seconds per meter) from elevation, slope, and land cover.
@@ -149,6 +265,21 @@ def compute_friction_surface(
         friction = np.where(passable, friction, INF)
         steep = vehicle_slope_impedance_mask(slope_deg, travel_mode, entity_class)
         friction = np.where(steep, INF, friction)
+    elif is_livestock_entity(entity_class):
+        friction = bovine_seconds_per_meter(slope_deg) * c_land
+        if sun_altitude_deg is not None and sun_azimuth_deg is not None:
+            hillshade = compute_thermal_hillshade(
+                elevation, resolution_m, sun_azimuth_deg, sun_altitude_deg
+            )
+            friction = friction * thermal_friction_multiplier(hillshade, sun_altitude_deg)
+        if (
+            water_points is not None
+            and center_lon is not None
+            and center_lat is not None
+        ):
+            friction = friction * compute_water_attraction_field(
+                shape, center_lon, center_lat, water_points, resolution_m
+            )
     else:
         friction = tobler_seconds_per_meter(slope_deg) * c_land
 

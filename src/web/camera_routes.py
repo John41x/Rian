@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +16,14 @@ from src.common.database import async_session_factory
 from src.common.schemas import BoundingBox, DetectionEventProcessed, DetectionItem, EntityClass
 
 router = APIRouter(tags=["cameras"])
+
+logger = logging.getLogger(__name__)
+
+_deterrent_audit_log: List[Dict[str, Any]] = []
+
+
+class CameraDeterrentRequest(BaseModel):
+    deterrent_type: str = Field(default="acoustic_siren")
 
 
 class CameraCreateRequest(BaseModel):
@@ -354,6 +363,71 @@ async def decommission_camera(camera_id: UUID) -> Dict[str, str]:
     return {"status": "decommissioned", "camera_id": str(camera_id)}
 
 
+def _record_probe_snapshot(
+    *,
+    sensor_id: UUID,
+    camera_name: str,
+    event: DetectionEventProcessed,
+) -> None:
+    from src.ingestion.vlm_inspector import BoundingBoxOverlay, get_vlm_inspector
+
+    if not event.detections:
+        return
+    det = event.detections[0]
+    bbox = det.bounding_box
+    overlay = BoundingBoxOverlay(
+        label=det.object_class.value,
+        confidence=det.confidence,
+        ymin=bbox.ymin,
+        xmin=bbox.xmin,
+        ymax=bbox.ymax,
+        xmax=bbox.xmax,
+    )
+    get_vlm_inspector().record_snapshot(
+        sensor_id=sensor_id,
+        camera_name=camera_name,
+        entity_class=det.object_class.value,
+        confidence=det.confidence,
+        bounding_boxes=[overlay],
+        snapshot_id=event.event_id,
+        timestamp=event.event_timestamp,
+    )
+
+
+@router.post("/api/v1/cameras/{camera_id}/deterrent")
+async def camera_deterrent(
+    camera_id: UUID,
+    body: Optional[CameraDeterrentRequest] = None,
+) -> Dict[str, Any]:
+    async with async_session_factory() as session:
+        row = await _fetch_camera(session, camera_id)
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Camera not found")
+
+    deterrent_type = (body.deterrent_type if body else "acoustic_siren")
+    payload = {
+        "type": "camera_deterrent",
+        "camera_id": str(camera_id),
+        "node_name": row["node_name"],
+        "deterrent_type": deterrent_type,
+        "status": "activated",
+    }
+    _deterrent_audit_log.append(
+        {**payload, "activated_at": datetime.now(timezone.utc).isoformat()}
+    )
+    from src.web.app import _broadcast_sse
+
+    await _broadcast_sse(
+        {
+            "type": "camera_deterrent",
+            "camera_id": str(camera_id),
+            "node_name": row["node_name"],
+            "deterrent_type": deterrent_type,
+        }
+    )
+    return payload
+
+
 @router.post("/api/v1/cameras/{camera_id}/test-probe")
 async def camera_test_probe(camera_id: UUID) -> Dict[str, Any]:
     async with async_session_factory() as session:
@@ -384,6 +458,37 @@ async def camera_test_probe(camera_id: UUID) -> Dict[str, Any]:
         raw_image_path="test_probe_snapshot.jpg",
         processed_latency_ms=18,
     )
+
+    from src.ingestion.repository import insert_detection_events
+
+    async with async_session_factory() as session:
+        try:
+            event_ids = await insert_detection_events(
+                session,
+                sensor_id=event.sensor_id,
+                event_timestamp=event.event_timestamp,
+                detections=event.detections,
+                raw_image_path=event.raw_image_path,
+                processed_latency_ms=event.processed_latency_ms,
+            )
+        except Exception as exc:
+            logger.exception("test-probe detection insert failed")
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Failed to persist detection event: {exc}",
+            ) from exc
+
+    if event_ids:
+        event = event.model_copy(update={"event_id": event_ids[0]})
+
+    try:
+        _record_probe_snapshot(
+            sensor_id=event.sensor_id,
+            camera_name=row["node_name"],
+            event=event,
+        )
+    except Exception as exc:
+        logger.warning("test-probe snapshot recording failed: %s", exc)
 
     from src.engine import get_engine
     from src.web.app import _broadcast_sse

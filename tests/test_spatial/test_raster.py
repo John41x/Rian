@@ -1,4 +1,5 @@
 import math
+from unittest.mock import AsyncMock, patch
 
 import numpy as np
 import pytest
@@ -6,12 +7,17 @@ import pytest
 from src.common.schemas import EntityClass
 from src.spatial.raster import (
     LAND_COVER_FRICTION,
+    bovine_seconds_per_meter,
+    bovine_slope_impedance,
     compute_friction_surface,
+    compute_thermal_hillshade,
+    compute_water_attraction_field,
     land_cover_multiplier,
     tobler_seconds_per_meter,
     tobler_speed_kmh,
     vehicle_slope_impedance_mask,
 )
+from src.spatial.service import SpatialService
 
 
 class TestToblerHikingFunction:
@@ -95,3 +101,89 @@ class TestLandCoverMultipliers:
         road = compute_friction_surface(elev, slope, land_cover="road_graded", travel_mode="foot")
         scrub = compute_friction_surface(elev, slope, land_cover="scrub", travel_mode="foot")
         assert float(scrub[0, 0]) > float(road[0, 0])
+
+
+class TestBovinePhysics:
+    def test_seconds_per_meter_slope_penalty(self):
+        flat = float(bovine_seconds_per_meter(0.0))
+        steep = float(bovine_seconds_per_meter(20.0))
+        assert flat < steep < math.inf
+
+    def test_seconds_per_meter_impassable_31(self):
+        assert math.isinf(float(bovine_seconds_per_meter(31.0)))
+
+    def test_slope_impedance_increases_with_slope(self):
+        mild = float(bovine_slope_impedance(5.0))
+        steep = float(bovine_slope_impedance(20.0))
+        assert math.isfinite(steep)
+        assert steep > mild
+
+    def test_slope_impedance_impassable_31(self):
+        assert math.isinf(float(bovine_slope_impedance(31.0)))
+
+    def test_cow_vs_person_on_flat_pasture(self):
+        elev = np.zeros((3, 3))
+        slope = np.zeros((3, 3))
+        cow = compute_friction_surface(
+            elev, slope, land_cover="pasture", entity_class=EntityClass.COW
+        )
+        person = compute_friction_surface(
+            elev, slope, land_cover="pasture", entity_class=EntityClass.PERSON
+        )
+        assert np.all(np.isfinite(cow))
+        assert not np.allclose(cow, person)
+
+    def test_vehicle_scrub_still_infinite(self):
+        elev = np.zeros((2, 2))
+        slope = np.zeros((2, 2))
+        friction = compute_friction_surface(
+            elev,
+            slope,
+            land_cover="scrub",
+            travel_mode="vehicle",
+            entity_class=EntityClass.CAR,
+        )
+        assert np.all(np.isinf(friction))
+
+
+class TestThermalAndWater:
+    def test_thermal_hillshade_finite_non_negative(self):
+        rows = np.linspace(0, 100, 5)
+        cols = np.linspace(0, 50, 5)
+        yy, xx = np.meshgrid(rows, cols, indexing="ij")
+        elev = xx + yy
+        hill = compute_thermal_hillshade(elev, 10.0, sun_azimuth_deg=180.0, sun_altitude_deg=45.0)
+        assert hill.shape == elev.shape
+        assert np.all(np.isfinite(hill))
+        assert np.all(hill >= 0)
+
+    def test_water_attraction_center_lower_than_corner(self):
+        shape = (5, 5)
+        center_lon, center_lat = -105.0, 40.0
+        field = compute_water_attraction_field(
+            shape, center_lon, center_lat, [(center_lon, center_lat)]
+        )
+        assert np.all(field > 0)
+        assert np.all(field <= 1.0)
+        center_val = float(field[2, 2])
+        corner_val = float(field[0, 0])
+        assert center_val < corner_val
+        assert center_val >= 0.65
+
+
+class TestFrictionSurfaceWindowFallback:
+    @pytest.mark.asyncio
+    async def test_empty_postgis_returns_valid_friction_grid(self):
+        service = SpatialService()
+        with patch.object(
+            service,
+            "get_elevation_and_slope",
+            new=AsyncMock(return_value=(None, None)),
+        ):
+            friction, transform, side = await service.get_friction_surface_window(
+                -105.0, 40.0, radius_meters=50.0, entity_class=EntityClass.COW
+            )
+        assert friction.ndim == 2
+        assert friction.size > 0
+        assert side % 2 == 1
+        assert transform is not None

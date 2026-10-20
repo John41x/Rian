@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from uuid import UUID, uuid4
@@ -296,6 +296,24 @@ class TrackAssociator:
         friction_override: Optional[np.ndarray] = None,
         friction_center: Optional[PointLonLat] = None,
     ) -> TrackState:
+        if detection.object_class in (EntityClass.CAR, EntityClass.TRUCK):
+            try:
+                from src.spatial.map_match import RoadMapMatcher
+
+                snapped_lon, snapped_lat, edge_id = await RoadMapMatcher().snap_point(
+                    detection.detection_lon,
+                    detection.detection_lat,
+                    max_radius_m=75.0,
+                )
+                if edge_id is not None:
+                    detection = replace(
+                        detection,
+                        detection_lon=snapped_lon,
+                        detection_lat=snapped_lat,
+                    )
+            except Exception as exc:
+                logger.debug("Road snap failed for vehicle detection: %s", exc)
+
         async with self._session_factory() as session:
             tracks = await self.fetch_active_tracks(session)
             best_track: Optional[ActiveTrackRow] = None

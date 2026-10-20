@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 from uuid import UUID
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.common.config import settings
@@ -31,6 +33,7 @@ from src.common.schemas import (
     TrackStatus,
 )
 from src.dispatch.alerter import AlertResult, TwilioAlerter
+from src.dispatch.cot_emitter import CotBroadcaster
 from src.dispatch.interception import InterceptionSolver
 from src.ingestion.inference import YOLOInferenceProcessor
 from src.ingestion.queue import get_ingestion_queue
@@ -65,6 +68,7 @@ class RianEngine:
         self.spatial = spatial_service or SpatialService()
         self.inference = inference or YOLOInferenceProcessor()
         self.alerter = alerter or TwilioAlerter()
+        self.cot_broadcaster = CotBroadcaster(mock_mode=True)
         self.interceptor_position_provider = interceptor_position_provider
         self.cop_broadcast = cop_broadcast
 
@@ -159,6 +163,27 @@ class RianEngine:
         await self.ingestion.stop()
         logger.info("Rian Engine stopped.")
 
+    async def _mark_notification_dispatched(self, directive_id: UUID) -> None:
+        try:
+            async with self.session_factory() as session:
+                await session.execute(
+                    text(
+                        """
+                        UPDATE tactical_directives
+                        SET notification_dispatched = TRUE
+                        WHERE id = :id
+                        """
+                    ),
+                    {"id": str(directive_id)},
+                )
+                await session.commit()
+        except Exception as exc:
+            logger.warning(
+                "Failed to mark notification_dispatched for directive %s: %s",
+                directive_id,
+                exc,
+            )
+
     async def handle_detection_event(
         self,
         event: DetectionEventProcessed,
@@ -167,6 +192,7 @@ class RianEngine:
         Processes a detection event from ingestion through association,
         interception calculation, and alert dispatch.
         """
+        hotpath_start = time.perf_counter()
         logger.info(
             "Engine processing event %s from %s (%d detections)",
             event.event_id,
@@ -203,6 +229,11 @@ class RianEngine:
                 except Exception:
                     pass
 
+                try:
+                    await self.cot_broadcaster.send_track(track_state)
+                except Exception:
+                    logger.debug("CoT track broadcast failed", exc_info=True)
+
                 if track_state.status == TrackStatus.ACTIVE and interceptor_pos:
                     directive = await self.solver.solve(
                         track_id=track_state.track_id,
@@ -218,6 +249,12 @@ class RianEngine:
                         )
                         alert_res = await self.alerter.send_alert(directive)
                         logger.info("Alert dispatched: %s", alert_res)
+                        if alert_res.dispatched:
+                            await self._mark_notification_dispatched(directive.directive_id)
+                        try:
+                            await self.cot_broadcaster.send_directive(directive)
+                        except Exception:
+                            logger.debug("CoT directive broadcast failed", exc_info=True)
 
                 if self.cop_broadcast:
                     await self.cop_broadcast(
@@ -232,6 +269,17 @@ class RianEngine:
                     )
             except Exception:
                 logger.exception("Error associating detection for %s", det.object_class)
+
+        try:
+            from src.web.sla_service import get_sla_service
+
+            elapsed_ms = (time.perf_counter() - hotpath_start) * 1000.0
+            get_sla_service().record_latency("hotpath_end_to_end", elapsed_ms)
+            get_sla_service().record_latency(
+                "yolo_reid_inference", float(event.processed_latency_ms)
+            )
+        except Exception:
+            logger.debug("SLA latency recording failed", exc_info=True)
 
         return updated_tracks
 
@@ -251,9 +299,20 @@ class RianEngine:
                         interceptor_position=interceptor_pos,
                     )
                     if directive is not None:
-                        await self.alerter.send_alert(directive)
+                        alert_res = await self.alerter.send_alert(directive)
+                        if alert_res.dispatched:
+                            await self._mark_notification_dispatched(directive.directive_id)
+                        try:
+                            await self.cot_broadcaster.send_directive(directive)
+                        except Exception:
+                            logger.debug("CoT directive broadcast failed", exc_info=True)
                 except Exception:
                     logger.exception("Worker error solving interception for %s", track_state.track_code)
+
+        try:
+            await self.cot_broadcaster.send_track(track_state)
+        except Exception:
+            logger.debug("CoT track broadcast failed", exc_info=True)
 
         if self.cop_broadcast:
             try:

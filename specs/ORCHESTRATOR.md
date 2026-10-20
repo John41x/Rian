@@ -49,6 +49,9 @@ This repository is organized to allow multiple specialized subagents to work in 
 | **17** | Predator Threat Detection & Deterrents | `specs/17-predator-threat-detection.md` | Spec 00, 03, 13 | `VERIFIED` | Wildlife & Alert Agent |
 | **18** | Interactive Pasture & Virtual Fence Editor | `specs/18-interactive-pasture-fence-editor.md` | Spec 00, 02, 13 | `VERIFIED` | Web & Operations Agent |
 | **19** | Daily Herd Inventory & Roll-Call Export | `specs/19-daily-herd-inventory-rollcall.md` | Spec 00, 13, 16 | `VERIFIED` | Operations & Reporting Agent |
+| **20** | Bovine Physics & Herd Clustering | `specs/20-bovine-physics-herd-clustering.md` | Spec 00, 02, 03, 08 | `VERIFIED` | Spatial Physics Agent |
+| **21** | Production Persistence & Live Domain APIs | `specs/21-production-persistence-and-apis.md` | Spec 00, 01, 04, 06, 11, 12, 13 | `VERIFIED` | Backend Persistence Agent |
+| **22** | Operator Controls & Herd Map UX | `specs/22-operator-controls-and-herd-map.md` | Spec 13, 16, 17, 20, 21 | `VERIFIED` | Frontend UX Agent |
 
 ### Status Definitions
 - `DRAFT`: Under specification; not ready for agent implementation.

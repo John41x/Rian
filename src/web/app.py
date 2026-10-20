@@ -10,6 +10,7 @@ import json
 import logging
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 from uuid import UUID
 
@@ -52,6 +53,7 @@ class CopState(BaseModel):
     reachability: List[Dict[str, Any]]
     chokepoints: List[Dict[str, Any]]
     directives: List[Dict[str, Any]]
+    herd_clusters: List[Dict[str, Any]] = []
     interceptor: Optional[Dict[str, Any]] = None
     generated_at: datetime
 
@@ -67,6 +69,13 @@ async def _init_auth_storage() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await _init_auth_storage()
+    try:
+        from src.web.zone_routes import get_zone_manager
+
+        manager = get_zone_manager()
+        await manager.seed_database_if_empty()
+    except Exception as exc:
+        logger.warning("Zone seed on startup failed: %s", exc)
     if os.environ.get("RIAN_START_ENGINE", "0") == "1":
         from src.engine import get_engine
 
@@ -112,9 +121,13 @@ def create_app() -> FastAPI:
 
     application.include_router(rollcall_router)
 
+    _COP_HTML_PATH = Path(__file__).resolve().parents[2] / "public" / "index.html"
+
     @application.get("/", response_class=HTMLResponse)
     @application.get("/cop", response_class=HTMLResponse)
     async def cop_dashboard() -> str:
+        if _COP_HTML_PATH.is_file():
+            return _COP_HTML_PATH.read_text(encoding="utf-8")
         return _COP_HTML
 
     @application.get("/api/v1/cop/state", response_model=CopState)
@@ -306,6 +319,38 @@ def create_app() -> FastAPI:
             processed_latency_ms=25,
         )
 
+        from src.ingestion.repository import insert_detection_events
+        from src.web.camera_routes import _record_probe_snapshot
+
+        async with async_session_factory() as session:
+            try:
+                event_ids = await insert_detection_events(
+                    session,
+                    sensor_id=event.sensor_id,
+                    event_timestamp=event.event_timestamp,
+                    detections=event.detections,
+                    raw_image_path=event.raw_image_path,
+                    processed_latency_ms=event.processed_latency_ms,
+                )
+            except Exception as exc:
+                logger.exception("sim inject detection insert failed")
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Failed to persist detection event: {exc}",
+                ) from exc
+
+        if event_ids:
+            event = event.model_copy(update={"event_id": event_ids[0]})
+
+        try:
+            _record_probe_snapshot(
+                sensor_id=event.sensor_id,
+                camera_name=sensor.node_name,
+                event=event,
+            )
+        except Exception as exc:
+            logger.warning("sim inject snapshot recording failed: %s", exc)
+
         engine = get_engine()
         engine.cop_broadcast = _broadcast_sse
         updated_tracks = await engine.handle_detection_event(event)
@@ -381,12 +426,33 @@ async def build_cop_state() -> CopState:
             },
         }
 
+    herd_clusters: List[Dict[str, Any]] = []
+    try:
+        from src.tracking.herd_behavior import compute_herd_clusters
+
+        if tracks:
+            cluster_result = compute_herd_clusters(tracks)
+            herd_clusters = cluster_result.get("herd_clusters", [])
+            straggler_ids = {
+                str(s.get("track_id"))
+                for s in cluster_result.get("stragglers", [])
+                if s.get("track_id") is not None
+            }
+            for track in tracks:
+                if str(track.get("track_id")) in straggler_ids:
+                    track["is_straggler"] = True
+    except ImportError:
+        pass
+    except Exception:
+        logger.debug("Herd clustering failed", exc_info=True)
+
     return CopState(
         sensors=sensors,
         tracks=tracks,
         reachability=reachability,
         chokepoints=chokepoints,
         directives=directives,
+        herd_clusters=herd_clusters,
         interceptor=interceptor,
         generated_at=datetime.now(timezone.utc),
     )
@@ -538,6 +604,21 @@ async def _fetch_tracks(
                     },
                 }
             )
+
+    try:
+        from src.tracking.herd_behavior import classify_behavior_state
+
+        for track in tracks:
+            track["behavior_state"] = classify_behavior_state(
+                track.get("estimated_velocity_ms"),
+                track.get("object_class"),
+            )
+            track["is_straggler"] = False
+    except ImportError:
+        for track in tracks:
+            track["behavior_state"] = None
+            track["is_straggler"] = False
+
     return tracks, reachability
 
 
@@ -837,7 +918,7 @@ _COP_HTML = """<!DOCTYPE html>
           <div class="overflow-x-auto rounded-lg border border-slate-800">
             <table class="w-full text-[11px] mono text-left">
               <thead class="bg-slate-950/80 text-slate-400">
-                <tr><th class="px-2 py-2">Email</th><th class="px-2 py-2">Name</th><th class="px-2 py-2">Role</th><th class="px-2 py-2">Active</th></tr>
+                <tr><th class="px-2 py-2">Email</th><th class="px-2 py-2">Name</th><th class="px-2 py-2">Role</th><th class="px-2 py-2">Active</th><th class="px-2 py-2">Actions</th></tr>
               </thead>
               <tbody id="admin-users-tbody" class="divide-y divide-slate-800 text-slate-300">
                 <tr><td colspan="4" class="px-2 py-4 text-center text-slate-500">—</td></tr>
@@ -992,6 +1073,13 @@ _COP_HTML = """<!DOCTYPE html>
         <button id="btn-dark" onclick="switchBasemap('dark')" class="px-2 py-0.5 rounded text-slate-400 hover:text-slate-200 whitespace-nowrap">⬛ Dark</button>
       </div>
 
+      <select id="profile-switcher" title="Industry profile" aria-label="Industry profile"
+        class="hidden xl:block text-[10px] mono bg-slate-900 text-cyan-300 border border-slate-700 rounded px-1 py-0.5 shrink-0 whitespace-nowrap max-w-[8.5rem]">
+        <option value="ranch_livestock">Ranch &amp; Livestock</option>
+        <option value="industrial_terminal">Container Terminal</option>
+        <option value="critical_infrastructure">Solar Infrastructure</option>
+      </select>
+
       <span id="user-badge" class="hidden px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-700 text-[10px] mono shrink-0 whitespace-nowrap max-w-[150px] truncate">[ GUEST ]</span>
       <button type="button" onclick="openRollcallModal()" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-[10px] mono text-emerald-300 border border-emerald-700/50 font-bold shrink-0 whitespace-nowrap">📋 Roll-Call</button>
       <button type="button" onclick="openAdminModal()" class="px-2 py-1 rounded bg-cyan-950 hover:bg-cyan-900 text-[10px] mono text-cyan-300 border border-cyan-700/50 font-bold shrink-0 whitespace-nowrap">🛡 Admin</button>
@@ -1015,9 +1103,13 @@ _COP_HTML = """<!DOCTYPE html>
 
     <!-- LEFT SIDEBAR: FLEET & PERIMETER -->
     <aside id="left-sidebar" class="absolute top-3 left-3 bottom-16 w-80 glass-panel rounded-xl shadow-2xl z-40 flex flex-col transition-all duration-300">
-      <div class="p-3 border-b border-cyan-900/40 flex items-center justify-between">
-        <span id="label-fleet-header" class="mono text-xs font-bold text-cyan-400 tracking-wider">ESTATE SURVEILLANCE FLEET</span>
-        <span id="fleet-count" class="text-[10px] mono bg-cyan-950 text-cyan-300 px-2 py-0.5 rounded border border-cyan-800/40">6 NODES</span>
+      <div class="p-3 border-b border-cyan-900/40 flex items-center justify-between gap-1">
+        <span id="label-fleet-header" class="mono text-xs font-bold text-cyan-400 tracking-wider shrink min-w-0 truncate">ESTATE SURVEILLANCE FLEET</span>
+        <div class="flex items-center gap-1 shrink-0">
+          <button type="button" id="fleet-active-only" aria-pressed="false"
+            class="text-[10px] mono px-1.5 py-0.5 rounded border border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-700/50 whitespace-nowrap shrink-0">Active Only</button>
+          <span id="fleet-count" class="text-[10px] mono bg-cyan-950 text-cyan-300 px-2 py-0.5 rounded border border-cyan-800/40 whitespace-nowrap shrink-0">6 NODES</span>
+        </div>
       </div>
       <div id="sensors-list" class="flex-1 overflow-y-auto p-2.5 space-y-2 text-xs max-h-[38%]">
         <div class="text-slate-500 text-center py-6">Connecting to sensor fabric...</div>
@@ -1168,6 +1260,10 @@ _COP_HTML = """<!DOCTYPE html>
         class="px-2.5 py-1 text-[11px] mono font-semibold bg-emerald-950/90 hover:bg-emerald-900 text-emerald-200 border border-emerald-600/50 rounded whitespace-nowrap">
         [ ✏️ Draw Zone ]
       </button>
+      <button type="button" id="btn-add-gate" onclick="toggleAddGateMode()"
+        class="px-2.5 py-1 text-[11px] mono font-semibold bg-slate-900/90 hover:bg-slate-800 text-amber-200 border border-amber-600/50 rounded whitespace-nowrap">
+        + Gate
+      </button>
     </div>
 
     <div id="draw-zone-card" class="absolute top-28 right-[25rem] z-[50] w-72 glass-panel rounded-xl shadow-2xl p-3 space-y-2">
@@ -1255,6 +1351,8 @@ _COP_HTML = """<!DOCTYPE html>
     const AUTH_GUEST_KEY = 'rian_guest_mode';
     let mapPickMode = false;
     let zoneDrawMode = false;
+    let addGateMode = false;
+    let fleetActiveOnly = false;
     let zoneDrawVertices = [];
     let zoneDrawLayer = null;
     let zoneDrawGuides = null;
@@ -1490,6 +1588,7 @@ _COP_HTML = """<!DOCTYPE html>
       zoneDrawMode = !zoneDrawMode;
       if (zoneDrawMode) {
         if (mapPickMode) toggleMapPickMode(false);
+        if (addGateMode) toggleAddGateMode(false);
         clearZoneDrawGraphics();
         map.getContainer().classList.add('map-draw-zone-cursor');
         if (btn) btn.classList.add('ring-2', 'ring-emerald-400');
@@ -1647,7 +1746,7 @@ _COP_HTML = """<!DOCTYPE html>
       hint.classList.add('hidden');
       if (!getAccessToken()) {
         hint.classList.remove('hidden');
-        tbody.innerHTML = '<tr><td colspan="4" class="px-2 py-4 text-center text-slate-500">Sign in required</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" class="px-2 py-4 text-center text-slate-500">Sign in required</td></tr>';
         return;
       }
       try {
@@ -1658,7 +1757,7 @@ _COP_HTML = """<!DOCTYPE html>
           throw new Error(data.detail || 'Failed to load users');
         }
         if (!data.length) {
-          tbody.innerHTML = '<tr><td colspan="4" class="px-2 py-4 text-center text-slate-500">No users</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="5" class="px-2 py-4 text-center text-slate-500">No users</td></tr>';
           return;
         }
         tbody.innerHTML = data.map(u => `<tr>
@@ -1666,6 +1765,7 @@ _COP_HTML = """<!DOCTYPE html>
           <td class="px-2 py-2">${escapeHtml(u.full_name || '—')}</td>
           <td class="px-2 py-2 text-cyan-300">${escapeHtml(u.role)}</td>
           <td class="px-2 py-2">${u.is_active ? 'YES' : 'NO'}</td>
+          <td class="px-2 py-2"><button type="button" onclick="deleteAdminUser('${u.id}')" class="text-[10px] mono px-1.5 py-0.5 rounded border border-red-800/60 text-red-300 hover:bg-red-950/50">Delete</button></td>
         </tr>`).join('');
       } catch (e) {
         errEl.textContent = String(e.message || e);
@@ -1881,6 +1981,10 @@ _COP_HTML = """<!DOCTYPE html>
       const th = document.getElementById('label-tracks-header');
       if (th) th.textContent = profile.entity_label || 'Entity Tracks';
       document.title = (profile.app_title || 'Rian') + ' // COP';
+      const profileSwitcher = document.getElementById('profile-switcher');
+      if (profileSwitcher && profile.profile_type) {
+        profileSwitcher.value = profile.profile_type;
+      }
     }
 
     async function loadDomainProfile() {
@@ -1889,6 +1993,140 @@ _COP_HTML = """<!DOCTYPE html>
         if (res.ok) applyDomainProfile(await res.json());
       } catch (e) {
         console.warn('domain-profile fetch failed', e);
+      }
+    }
+
+    async function onProfileSwitcherChange(ev) {
+      const sel = ev.target;
+      const previous = (domainProfile && domainProfile.profile_type) || 'ranch_livestock';
+      const value = sel.value;
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/domain-profile`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ profile_type: value })
+        });
+        if (!res.ok) throw new Error('profile switch failed');
+        applyDomainProfile(await res.json());
+        if (typeof loadZones === 'function') loadZones();
+      } catch (e) {
+        console.error(e);
+        sel.value = previous;
+      }
+    }
+
+    async function populateCameraSelect() {
+      const sel = document.getElementById('sel-camera');
+      if (!sel) return;
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/cameras`);
+        if (!res.ok) return;
+        const cameras = await res.json();
+        if (!Array.isArray(cameras) || !cameras.length) return;
+        sel.innerHTML = cameras.map(c => {
+          const name = c.node_name || c.id;
+          return `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`;
+        }).join('');
+      } catch (e) {
+        console.warn('populateCameraSelect failed', e);
+      }
+    }
+
+    async function deleteZone(zoneCode) {
+      if (!zoneCode) return;
+      try {
+        await fetch(`${API_BASE}/api/v1/zones/${encodeURIComponent(zoneCode)}`, { method: 'DELETE' });
+        await loadZones();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function deleteAdminUser(userId) {
+      if (!confirm('Delete this user account? This cannot be undone.')) return;
+      const errEl = document.getElementById('admin-users-error');
+      errEl.classList.add('hidden');
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/admin/users/${userId}`, {
+          method: 'DELETE',
+          headers: authHeaders(false)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) {
+            errEl.textContent = typeof data.detail === 'string' ? data.detail : 'Not authorized';
+            errEl.classList.remove('hidden');
+          }
+          return;
+        }
+        await loadAdminUsers();
+      } catch (e) {
+        errEl.textContent = String(e.message || e);
+        errEl.classList.remove('hidden');
+      }
+    }
+
+    function toggleAddGateMode(forceOff) {
+      const btn = document.getElementById('btn-add-gate');
+      if (forceOff === false || (addGateMode && forceOff !== true)) {
+        addGateMode = false;
+        if (btn) btn.className = 'px-2.5 py-1 text-[11px] mono font-semibold bg-slate-900/90 hover:bg-slate-800 text-amber-200 border border-amber-600/50 rounded whitespace-nowrap';
+        return;
+      }
+      addGateMode = !addGateMode;
+      if (addGateMode) {
+        if (zoneDrawMode) toggleZoneDrawMode(false);
+        if (mapPickMode) toggleMapPickMode(false);
+        if (btn) btn.className = 'px-2.5 py-1 text-[11px] mono font-semibold bg-amber-900 text-amber-100 border border-amber-400 rounded whitespace-nowrap';
+      } else if (btn) {
+        btn.className = 'px-2.5 py-1 text-[11px] mono font-semibold bg-slate-900/90 hover:bg-slate-800 text-amber-200 border border-amber-600/50 rounded whitespace-nowrap';
+      }
+    }
+
+    async function toggleChokepointLatch(id, currentFlag) {
+      try {
+        await fetch(`${API_BASE}/api/v1/chokepoints/${id}/latch`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ is_accessible_to_response: !currentFlag })
+        });
+        loadState();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function triggerCameraSiren(cameraId, nodeName) {
+      const statusEl = document.getElementById('siren-status');
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/cameras/${cameraId}/deterrent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deterrent_type: 'acoustic_siren' })
+        });
+        if (statusEl) {
+          statusEl.textContent = res.ok
+            ? `Siren activated — ${nodeName}`
+            : 'Siren request failed';
+          statusEl.className = res.ok
+            ? 'text-[10px] mono text-emerald-300 mt-1'
+            : 'text-[10px] mono text-red-400 mt-1';
+        }
+      } catch (e) {
+        if (statusEl) {
+          statusEl.textContent = 'Siren request failed';
+          statusEl.className = 'text-[10px] mono text-red-400 mt-1';
+        }
+        console.error(e);
+      }
+    }
+
+    async function openEventVision(snapshotId) {
+      currentEntitySnapshotId = snapshotId;
+      openEntityModal();
+      showEntitySnapshotRecord({ snapshot_id: snapshotId });
+      if (typeof runVlmAnalysis === 'function') {
+        await runVlmAnalysis();
       }
     }
 
@@ -1902,9 +2140,11 @@ _COP_HTML = """<!DOCTYPE html>
       el.innerHTML = spatialZones.map(f => {
         const p = f.properties || {};
         const hc = p.headcount != null ? p.headcount : 0;
-        return `<div class="flex justify-between gap-2 py-0.5 border-b border-slate-800/60">
+        const code = p.zone_code || '';
+        return `<div class="flex justify-between items-center gap-2 py-0.5 border-b border-slate-800/60">
           <span class="truncate">${escapeHtml(p.name || p.zone_code)}</span>
           <span class="text-emerald-400 font-bold shrink-0">${hc} hd</span>
+          <button type="button" onclick="deleteZone(${JSON.stringify(code)})" class="text-[9px] mono px-1 py-0.5 rounded border border-red-800/60 text-red-300 hover:bg-red-950/50 shrink-0">Delete</button>
         </div>`;
       }).join('');
     }
@@ -2152,7 +2392,12 @@ _COP_HTML = """<!DOCTYPE html>
         const pct = Math.round((ev.confidence || 0) * 100);
         const badge = classBadgeColor(ev.object_class);
         const thumb = ev.snapshot_id
-          ? `<a href="${API_BASE}/api/v1/snapshots/${ev.snapshot_id}/image" target="_blank" rel="noopener" class="block mt-1"><img src="${API_BASE}/api/v1/snapshots/${ev.snapshot_id}/image" alt="snapshot" class="w-full max-h-20 object-cover rounded border border-slate-700" /></a>`
+          ? `<div class="flex items-start gap-2 mt-1">
+              <a href="${API_BASE}/api/v1/snapshots/${ev.snapshot_id}/image" target="_blank" rel="noopener" class="flex-1 min-w-0">
+                <img src="${API_BASE}/api/v1/snapshots/${ev.snapshot_id}/image" alt="snapshot" class="w-full max-h-20 object-cover rounded border border-slate-700" />
+              </a>
+              <button type="button" onclick="openEventVision('${ev.snapshot_id}')" class="shrink-0 text-[9px] mono px-1.5 py-1 rounded border border-indigo-700/50 bg-indigo-950 text-indigo-200 hover:bg-indigo-900 whitespace-nowrap">AI Vision</button>
+            </div>`
           : (ev.raw_image_path ? `<div class="text-[9px] mono text-slate-500 mt-0.5 truncate">${ev.raw_image_path}</div>` : '');
         return `
           <div class="p-2 rounded border border-slate-800 bg-slate-900/60">
@@ -2201,7 +2446,8 @@ _COP_HTML = """<!DOCTYPE html>
         <div class="grid grid-cols-1 gap-1.5">
           <button type="button" onclick="runCameraMotionTest('${camera.id}')" class="w-full py-1.5 mono text-[10px] font-bold bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-700/50 rounded">⚡ Test Motion Probe</button>
           <button type="button" onclick="flyToCoord(${lat}, ${lon}); closeCameraModal();" class="w-full py-1.5 mono text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 rounded">📍 Center Map</button>
-          <button type="button" onclick="alert('Siren relay queued for ${camera.node_name} (simulation).')" class="w-full py-1.5 mono text-[10px] font-bold bg-red-950 hover:bg-red-900 text-red-200 border border-red-700/50 rounded">🔊 Trigger Siren</button>
+          <button type="button" onclick="triggerCameraSiren('${camera.id}', ${JSON.stringify(camera.node_name || '')})" class="w-full py-1.5 mono text-[10px] font-bold bg-red-950 hover:bg-red-900 text-red-200 border border-red-700/50 rounded">🔊 Trigger Siren</button>
+          <div id="siren-status" class="text-[10px] mono text-slate-500"></div>
         </div>
         <div class="border-t border-slate-800 pt-2">
           <div class="mono text-[10px] font-bold text-cyan-300 mb-2">PAST RECORDED EVENTS</div>
@@ -2455,7 +2701,8 @@ _COP_HTML = """<!DOCTYPE html>
       tracks: L.layerGroup().addTo(map),
       sensors: L.layerGroup().addTo(map),
       entities: L.layerGroup().addTo(map),
-      predators: L.layerGroup().addTo(map)
+      predators: L.layerGroup().addTo(map),
+      herds: L.layerGroup().addTo(map)
     };
 
     let currentState = null;
@@ -2475,6 +2722,26 @@ _COP_HTML = """<!DOCTYPE html>
       if (zoneDrawMode) {
         zoneDrawVertices.push([lon, lat]);
         refreshZoneDrawGraphics();
+        return;
+      }
+      if (addGateMode) {
+        toggleAddGateMode(false);
+        try {
+          await fetch(`${API_BASE}/api/v1/chokepoints`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: 'Gate',
+              chokepoint_type: 'gate',
+              lon,
+              lat,
+              is_accessible_to_response: true
+            })
+          });
+        } catch (e) {
+          console.error(e);
+        }
+        loadState();
         return;
       }
       if (mapPickMode) {
@@ -2500,6 +2767,7 @@ _COP_HTML = """<!DOCTYPE html>
       layers.reach.clearLayers();
       layers.choke.clearLayers();
       layers.routes.clearLayers();
+      layers.herds.clearLayers();
 
       const sensors = state.sensors || [];
       const tracks = state.tracks || [];
@@ -2512,7 +2780,10 @@ _COP_HTML = """<!DOCTYPE html>
       document.getElementById('kpi-sensors').textContent = sensors.length;
       document.getElementById('kpi-chokepoints').textContent = chokepoints.length;
       document.getElementById('kpi-directives').textContent = directives.length;
-      document.getElementById('fleet-count').textContent = sensors.length + ' NODES';
+      const fleetListSensors = fleetActiveOnly
+        ? sensors.filter(s => s.status === 'active')
+        : sensors;
+      document.getElementById('fleet-count').textContent = fleetListSensors.length + ' NODES';
       document.getElementById('active-tracks-count').textContent = tracks.length + ' ACTIVE';
 
       if (directives.length > 0) {
@@ -2524,7 +2795,7 @@ _COP_HTML = """<!DOCTYPE html>
       }
 
       // Render Sensors
-      const sensorsListHtml = sensors.map(s => {
+      const sensorsListHtml = fleetListSensors.map(s => {
         const active = s.status === 'active';
         return `
           <div class="p-2 rounded bg-slate-900/80 border border-slate-800 hover:border-cyan-500/50 transition-colors flex items-center justify-between cursor-pointer" onclick="openCameraModal('${s.id}')">
@@ -2582,7 +2853,54 @@ _COP_HTML = """<!DOCTYPE html>
           fillOpacity: 0.85,
           weight: 2
         }).addTo(layers.choke);
-        marker.bindPopup(`<b>CHOKEPOINT: ${c.name}</b><br>Type: ${c.chokepoint_type || 'Perimeter Gate'}`);
+        const latched = c.is_accessible_to_response !== false;
+        const statusText = latched ? 'Latched' : 'Open / Unlatched';
+        const cpName = escapeHtml(c.name || 'Chokepoint');
+        const cpType = escapeHtml(c.chokepoint_type || 'gate');
+        marker.bindPopup(
+          `<div class="text-xs" style="min-width:140px">
+            <div class="font-bold">${cpName}</div>
+            <div>Type: ${cpType}</div>
+            <div>Status: ${statusText}</div>
+            <button type="button" class="mt-1 px-2 py-0.5 text-[10px] border rounded" onclick="toggleChokepointLatch('${c.id}', ${latched})">Toggle Latch</button>
+          </div>`
+        );
+      });
+
+      (state.herd_clusters || []).forEach(cluster => {
+        const geom = cluster.geometry;
+        if (!geom || geom.type !== 'Polygon' || !geom.coordinates || !geom.coordinates[0]) return;
+        const ring = geom.coordinates[0].map(coord => [coord[1], coord[0]]);
+        if (ring.length < 3) return;
+        const headcount = cluster.headcount != null ? cluster.headcount : 0;
+        const behavior = String(cluster.dominant_behavior || 'GRAZING').toUpperCase();
+        const poly = L.polygon(ring, {
+          color: '#86efac',
+          fillColor: '#22c55e',
+          fillOpacity: 0.18,
+          weight: 2
+        }).addTo(layers.herds);
+        poly.bindTooltip(`${headcount} · ${behavior}`, { permanent: true, direction: 'center' });
+      });
+
+      tracks.filter(t => t.is_straggler).forEach(t => {
+        const p = t.last_known_point;
+        if (!p) return;
+        const latlng = [p[1], p[0]];
+        L.circleMarker(latlng, {
+          radius: 16,
+          color: '#f97316',
+          fillColor: '#f97316',
+          fillOpacity: 0,
+          weight: 2
+        }).addTo(layers.herds);
+        L.circleMarker(latlng, {
+          radius: 10,
+          color: '#f97316',
+          fillColor: '#fb923c',
+          fillOpacity: 0.35,
+          weight: 3
+        }).addTo(layers.herds).bindTooltip('STRAGGLER');
       });
 
       // Render Tracks
@@ -2954,7 +3272,15 @@ _COP_HTML = """<!DOCTYPE html>
 
     // Initial load and SSE stream
     initAuthGate();
+    document.getElementById('profile-switcher')?.addEventListener('change', onProfileSwitcherChange);
+    document.getElementById('fleet-active-only')?.addEventListener('click', () => {
+      fleetActiveOnly = !fleetActiveOnly;
+      const btn = document.getElementById('fleet-active-only');
+      if (btn) btn.setAttribute('aria-pressed', fleetActiveOnly ? 'true' : 'false');
+      if (currentState) renderState(currentState);
+    });
     loadDomainProfile();
+    populateCameraSelect();
     loadZones();
     loadState().then(() => fetchAiSitrep());
     startKinematicLoop();

@@ -367,7 +367,10 @@ class ZoneManager:
         if own:
             session = async_session_factory()
         try:
-            await session.execute(text(_SPATIAL_ZONES_DDL))
+            for stmt in _SPATIAL_ZONES_DDL.strip().split(";"):
+                clean = stmt.strip()
+                if clean:
+                    await session.execute(text(clean))
             await session.commit()
         except Exception as exc:
             logger.warning("spatial_zones DDL skipped: %s", exc)

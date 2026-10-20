@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List
+import logging
+from typing import Any, Dict, List, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from src.common.config import settings
 from src.common.database import async_session_factory
 from src.common.domains import DomainProfile, get_domain_profile
 from src.spatial.zones import (
@@ -19,7 +23,32 @@ from src.spatial.zones import (
 
 router = APIRouter(tags=["zones"])
 
+logger = logging.getLogger(__name__)
+
 _zone_manager: ZoneManager | None = None
+
+_VALID_PROFILE_TYPES = frozenset(
+    {"ranch_livestock", "industrial_terminal", "critical_infrastructure"}
+)
+_VALID_CHOKEPOINT_TYPES = frozenset(
+    {"gate", "cattle_guard", "water_trough", "intersection"}
+)
+
+
+class DomainProfileSwitchRequest(BaseModel):
+    profile_type: str
+
+
+class ChokepointCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=64)
+    chokepoint_type: Literal["gate", "cattle_guard", "water_trough", "intersection"]
+    lon: float
+    lat: float
+    is_accessible_to_response: bool = True
+
+
+class ChokepointLatchRequest(BaseModel):
+    is_accessible_to_response: bool
 
 
 def get_zone_manager() -> ZoneManager:
@@ -162,6 +191,21 @@ async def delete_zone_endpoint(zone_id: str) -> None:
     manager = get_zone_manager()
     if not manager.delete_zone(zone_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Zone not found")
+    try:
+        async with async_session_factory() as session:
+            await session.execute(
+                text(
+                    """
+                    DELETE FROM spatial_zones
+                    WHERE zone_code = :id OR id::text = :id
+                    """
+                ),
+                {"id": zone_id},
+            )
+            await session.commit()
+    except Exception as exc:
+        logger.warning("spatial_zones delete failed for zone %s: %s", zone_id, exc)
+
     from src.web.app import _broadcast_sse
 
     await _broadcast_sse({"type": "zone_deleted", "zone_id": zone_id})
@@ -170,3 +214,119 @@ async def delete_zone_endpoint(zone_id: str) -> None:
 @router.get("/api/v1/domain-profile", response_model=DomainProfile)
 async def domain_profile_endpoint() -> DomainProfile:
     return get_domain_profile()
+
+
+@router.post("/api/v1/domain-profile", response_model=DomainProfile)
+async def set_domain_profile_endpoint(
+    body: DomainProfileSwitchRequest,
+) -> DomainProfile:
+    profile_type = body.profile_type.strip()
+    if profile_type not in _VALID_PROFILE_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"profile_type must be one of: {', '.join(sorted(_VALID_PROFILE_TYPES))}",
+        )
+    object.__setattr__(settings, "OPERATION_PROFILE", profile_type)
+    reset_zone_manager()
+    from src.web.app import _broadcast_sse
+
+    await _broadcast_sse({"type": "domain_profile_changed", "profile_type": profile_type})
+    return get_domain_profile(profile_type)
+
+
+@router.post("/api/v1/chokepoints", status_code=status.HTTP_201_CREATED)
+async def create_chokepoint_endpoint(
+    body: ChokepointCreateRequest,
+) -> Dict[str, Any]:
+    if body.chokepoint_type not in _VALID_CHOKEPOINT_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid chokepoint_type",
+        )
+    async with async_session_factory() as session:
+        result = await session.execute(
+            text(
+                """
+                INSERT INTO strategic_chokepoints (
+                    name, chokepoint_type, location, is_accessible_to_response
+                )
+                VALUES (
+                    :name, :chokepoint_type,
+                    ST_SetSRID(ST_MakePoint(:lon, :lat), 4326),
+                    :accessible
+                )
+                RETURNING id, ST_X(location) AS lon, ST_Y(location) AS lat
+                """
+            ),
+            {
+                "name": body.name,
+                "chokepoint_type": body.chokepoint_type,
+                "lon": body.lon,
+                "lat": body.lat,
+                "accessible": body.is_accessible_to_response,
+            },
+        )
+        row = dict(result.mappings().one())
+        await session.commit()
+
+    payload = {
+        "id": str(row["id"]),
+        "name": body.name,
+        "chokepoint_type": body.chokepoint_type,
+        "location": [float(row["lon"]), float(row["lat"])],
+        "is_accessible_to_response": body.is_accessible_to_response,
+    }
+    from src.web.app import _broadcast_sse
+
+    await _broadcast_sse({"type": "chokepoint_created", **payload})
+    return payload
+
+
+@router.patch("/api/v1/chokepoints/{chokepoint_id}/latch")
+async def latch_chokepoint_endpoint(
+    chokepoint_id: UUID,
+    body: ChokepointLatchRequest,
+) -> Dict[str, Any]:
+    async with async_session_factory() as session:
+        result = await session.execute(
+            text(
+                """
+                UPDATE strategic_chokepoints
+                SET is_accessible_to_response = :flag
+                WHERE id = :id
+                RETURNING
+                    id,
+                    name,
+                    chokepoint_type,
+                    is_accessible_to_response,
+                    ST_X(location) AS lon,
+                    ST_Y(location) AS lat
+                """
+            ),
+            {"id": str(chokepoint_id), "flag": body.is_accessible_to_response},
+        )
+        row = result.mappings().first()
+        if row is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Chokepoint not found",
+            )
+        await session.commit()
+
+    payload = {
+        "id": str(row["id"]),
+        "name": row["name"],
+        "chokepoint_type": row["chokepoint_type"],
+        "location": [float(row["lon"]), float(row["lat"])],
+        "is_accessible_to_response": bool(row["is_accessible_to_response"]),
+    }
+    from src.web.app import _broadcast_sse
+
+    await _broadcast_sse(
+        {
+            "type": "chokepoint_latched",
+            "chokepoint_id": str(chokepoint_id),
+            "is_accessible_to_response": body.is_accessible_to_response,
+        }
+    )
+    return payload

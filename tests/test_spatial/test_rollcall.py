@@ -132,7 +132,7 @@ def test_format_csv_headers_and_rows(rollcall_service: RollCallService):
 
 @pytest.mark.asyncio
 async def test_herd_rollcall_json_endpoint(client):
-    track = _track_payload(hours_ago=5.0)
+    track = _track_payload(hours_ago=5.0, now=datetime.now(timezone.utc))
     fake = CopState(
         sensors=[],
         tracks=[{k: v for k, v in track.items() if k != "_uuid"}],

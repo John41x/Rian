@@ -121,6 +121,16 @@ class TwilioAlerter:
     ) -> AlertResult:
         return await self._send(directive, channel="whatsapp", now=now)
 
+    async def send_alert(
+        self,
+        directive: TacticalDirective,
+        channel: str = "sms",
+        now: Optional[datetime] = None,
+    ) -> AlertResult:
+        if channel == "whatsapp":
+            return await self.send_whatsapp(directive, now=now)
+        return await self.send_sms(directive, now=now)
+
     async def _send(
         self,
         directive: TacticalDirective,

@@ -51,6 +51,36 @@ async def resolve_sensor_by_email(
     )
 
 
+async def update_sensor_heartbeat(
+    session: AsyncSession,
+    sensor_id: UUID,
+    battery_level: Optional[int] = None,
+) -> None:
+    """Refresh sensor last_heartbeat; optional battery_level when column exists."""
+    if battery_level is None:
+        await session.execute(
+            text(
+                """
+                UPDATE sensor_nodes
+                SET last_heartbeat = NOW()
+                WHERE id = :id
+                """
+            ),
+            {"id": sensor_id},
+        )
+    else:
+        await session.execute(
+            text(
+                """
+                UPDATE sensor_nodes
+                SET last_heartbeat = NOW(), battery_level = :battery_level
+                WHERE id = :id
+                """
+            ),
+            {"id": sensor_id, "battery_level": battery_level},
+        )
+
+
 async def insert_detection_events(
     session: AsyncSession,
     *,
@@ -92,6 +122,7 @@ async def insert_detection_events(
             },
         )
         event_ids.append(event_id)
+    await update_sensor_heartbeat(session, sensor_id)
     await session.commit()
     return event_ids
 
