@@ -121,13 +121,9 @@
         </button>
       </form>
       <div class="flex flex-col gap-2 mt-4">
-        <button type="button" onclick="quickFillLogin()"
-                class="w-full py-1.5 text-[11px] mono text-cyan-400 border border-cyan-900/60 rounded-lg hover:bg-cyan-950/50">
-          Quick-fill: admin@rian.internal
-        </button>
         <button type="button" onclick="continueAsGuest()"
                 class="w-full py-1.5 text-[11px] mono text-slate-400 hover:text-slate-200">
-          Continue as Guest / Local Dev
+          View map without signing in
         </button>
       </div>
     </div>
@@ -694,6 +690,63 @@
       return headers;
     }
 
+    function snapshotImageUrl(snapshotId) {
+      const token = getAccessToken();
+      const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+      return `${API_BASE}/api/v1/snapshots/${snapshotId}/image${qs}`;
+    }
+
+    let copEventSource = null;
+
+    function closeCopStream() {
+      if (copEventSource) {
+        copEventSource.close();
+        copEventSource = null;
+      }
+    }
+
+    function connectCopStream() {
+      closeCopStream();
+      const token = getAccessToken();
+      if (!token) return;
+      copEventSource = new EventSource(
+        `${API_BASE}/api/v1/cop/stream?token=${encodeURIComponent(token)}`
+      );
+      copEventSource.addEventListener('cop_state', e => {
+        renderState(JSON.parse(e.data));
+        fetchAiSitrep();
+      });
+      copEventSource.addEventListener('cop_update', () => {
+        loadState();
+        fetchAiSitrep();
+      });
+    }
+
+    async function apiFetch(url, options = {}) {
+      const headers = new Headers(options.headers || {});
+      const token = getAccessToken();
+      if (token && !headers.has('Authorization')) {
+        headers.set('Authorization', 'Bearer ' + token);
+      }
+      if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      const res = await fetch(url, { ...options, headers });
+      if (res.status === 401) {
+        localStorage.removeItem(AUTH_TOKEN_KEY);
+        localStorage.removeItem(AUTH_USER_KEY);
+        refreshAuthUI();
+        closeCopStream();
+        const errEl = document.getElementById('login-error');
+        if (errEl) {
+          errEl.textContent = 'Sign in required to access this endpoint.';
+          errEl.classList.remove('hidden');
+        }
+        showLoginModal();
+      }
+      return res;
+    }
+
     function slaStatusClass(status) {
       if (status === 'HEALTHY') return 'bg-emerald-950 text-emerald-300 border-emerald-700/50';
       if (status === 'DEGRADED') return 'bg-amber-950 text-amber-300 border-amber-700/50';
@@ -736,11 +789,6 @@
       el.classList.remove('open');
     }
 
-    function quickFillLogin() {
-      document.getElementById('login-email').value = 'admin@rian.internal';
-      document.getElementById('login-password').value = 'rian_admin_secret';
-    }
-
     function continueAsGuest() {
       localStorage.setItem(AUTH_GUEST_KEY, '1');
       authSession.guest = true;
@@ -775,6 +823,11 @@
         localStorage.removeItem(AUTH_GUEST_KEY);
         refreshAuthUI();
         hideLoginModal();
+        loadDomainProfile();
+        populateCameraSelect();
+        loadZones();
+        loadState().then(() => fetchAiSitrep());
+        connectCopStream();
       } catch (e) {
         errEl.textContent = 'Unable to reach auth service.';
         errEl.classList.remove('hidden');
@@ -788,6 +841,7 @@
       localStorage.removeItem(AUTH_TOKEN_KEY);
       localStorage.removeItem(AUTH_USER_KEY);
       localStorage.removeItem(AUTH_GUEST_KEY);
+      closeCopStream();
       refreshAuthUI();
       showLoginModal();
     }
@@ -933,7 +987,7 @@
         ring.push([first[0], first[1]]);
       }
       try {
-        const res = await fetch(`${API_BASE}/api/v1/zones`, {
+        const res = await apiFetch(`${API_BASE}/api/v1/zones`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -960,7 +1014,7 @@
       const errEl = document.getElementById('admin-cameras-error');
       errEl.classList.add('hidden');
       try {
-        const res = await fetch(API_BASE + '/api/v1/cameras');
+        const res = await apiFetch(API_BASE + '/api/v1/cameras');
         const cameras = await res.json();
         if (!res.ok) throw new Error(cameras.detail || 'Failed to load cameras');
         if (!Array.isArray(cameras) || !cameras.length) {
@@ -1002,7 +1056,7 @@
         azimuth_deg: parseFloat(document.getElementById('cam-azimuth').value)
       };
       try {
-        const res = await fetch(API_BASE + '/api/v1/cameras', {
+        const res = await apiFetch(API_BASE + '/api/v1/cameras', {
           method: 'POST',
           headers: authHeaders(),
           body: JSON.stringify(body)
@@ -1027,7 +1081,7 @@
 
     async function cameraTestProbe(id) {
       try {
-        await fetch(API_BASE + '/api/v1/cameras/' + id + '/test-probe', { method: 'POST', headers: authHeaders(false) });
+        await apiFetch(API_BASE + '/api/v1/cameras/' + id + '/test-probe', { method: 'POST', headers: authHeaders(false) });
         await loadState();
       } catch (e) {
         console.error(e);
@@ -1037,7 +1091,7 @@
     async function cameraDecommission(id) {
       if (!confirm('Decommission this camera node?')) return;
       try {
-        await fetch(API_BASE + '/api/v1/cameras/' + id, { method: 'DELETE', headers: authHeaders(false) });
+        await apiFetch(API_BASE + '/api/v1/cameras/' + id, { method: 'DELETE', headers: authHeaders(false) });
         await loadAdminCameras();
         await loadState();
       } catch (e) {
@@ -1057,7 +1111,7 @@
         return;
       }
       try {
-        const res = await fetch(API_BASE + '/api/v1/admin/users', { headers: authHeaders(false) });
+        const res = await apiFetch(API_BASE + '/api/v1/admin/users', { headers: authHeaders(false) });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           hint.classList.remove('hidden');
@@ -1096,7 +1150,7 @@
         role: document.getElementById('user-role').value
       };
       try {
-        const res = await fetch(API_BASE + '/api/v1/admin/users', {
+        const res = await apiFetch(API_BASE + '/api/v1/admin/users', {
           method: 'POST',
           headers: authHeaders(),
           body: JSON.stringify(body)
@@ -1162,7 +1216,7 @@
 
     async function loadSlaSummary() {
       try {
-        const res = await fetch(API_BASE + '/api/v1/sla/summary');
+        const res = await apiFetch(API_BASE + '/api/v1/sla/summary');
         const data = await res.json();
         if (res.ok) renderSlaSummary(data);
       } catch (e) {
@@ -1176,7 +1230,7 @@
       statusEl.classList.remove('hidden');
       btn.disabled = true;
       try {
-        const res = await fetch(API_BASE + '/api/v1/sla/run-benchmark?runs=25', { method: 'POST' });
+        const res = await apiFetch(API_BASE + '/api/v1/sla/run-benchmark?runs=25', { method: 'POST' });
         const data = await res.json();
         if (res.ok) renderSlaSummary(data);
       } catch (e) {
@@ -1296,7 +1350,7 @@
 
     async function loadDomainProfile() {
       try {
-        const res = await fetch(`${API_BASE}/api/v1/domain-profile`);
+        const res = await apiFetch(`${API_BASE}/api/v1/domain-profile`);
         if (res.ok) applyDomainProfile(await res.json());
       } catch (e) {
         console.warn('domain-profile fetch failed', e);
@@ -1308,7 +1362,7 @@
       const previous = (domainProfile && domainProfile.profile_type) || 'ranch_livestock';
       const value = sel.value;
       try {
-        const res = await fetch(`${API_BASE}/api/v1/domain-profile`, {
+        const res = await apiFetch(`${API_BASE}/api/v1/domain-profile`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ profile_type: value })
@@ -1326,7 +1380,7 @@
       const sel = document.getElementById('sel-camera');
       if (!sel) return;
       try {
-        const res = await fetch(`${API_BASE}/api/v1/cameras`);
+        const res = await apiFetch(`${API_BASE}/api/v1/cameras`);
         if (!res.ok) return;
         const cameras = await res.json();
         if (!Array.isArray(cameras) || !cameras.length) return;
@@ -1342,7 +1396,7 @@
     async function deleteZone(zoneCode) {
       if (!zoneCode) return;
       try {
-        await fetch(`${API_BASE}/api/v1/zones/${encodeURIComponent(zoneCode)}`, { method: 'DELETE' });
+        await apiFetch(`${API_BASE}/api/v1/zones/${encodeURIComponent(zoneCode)}`, { method: 'DELETE' });
         await loadZones();
       } catch (e) {
         console.error(e);
@@ -1354,7 +1408,7 @@
       const errEl = document.getElementById('admin-users-error');
       errEl.classList.add('hidden');
       try {
-        const res = await fetch(`${API_BASE}/api/v1/admin/users/${userId}`, {
+        const res = await apiFetch(`${API_BASE}/api/v1/admin/users/${userId}`, {
           method: 'DELETE',
           headers: authHeaders(false)
         });
@@ -1392,7 +1446,7 @@
 
     async function toggleChokepointLatch(id, currentFlag) {
       try {
-        await fetch(`${API_BASE}/api/v1/chokepoints/${id}/latch`, {
+        await apiFetch(`${API_BASE}/api/v1/chokepoints/${id}/latch`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ is_accessible_to_response: !currentFlag })
@@ -1406,7 +1460,7 @@
     async function triggerCameraSiren(cameraId, nodeName) {
       const statusEl = document.getElementById('siren-status');
       try {
-        const res = await fetch(`${API_BASE}/api/v1/cameras/${cameraId}/deterrent`, {
+        const res = await apiFetch(`${API_BASE}/api/v1/cameras/${cameraId}/deterrent`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ deterrent_type: 'acoustic_siren' })
@@ -1490,7 +1544,7 @@
 
     async function loadZones() {
       try {
-        const res = await fetch(`${API_BASE}/api/v1/zones`);
+        const res = await apiFetch(`${API_BASE}/api/v1/zones`);
         const data = await res.json();
         if (res.ok && data.features) {
           spatialZones = data.features;
@@ -1700,8 +1754,8 @@
         const badge = classBadgeColor(ev.object_class);
         const thumb = ev.snapshot_id
           ? `<div class="flex items-start gap-2 mt-1">
-              <a href="${API_BASE}/api/v1/snapshots/${ev.snapshot_id}/image" target="_blank" rel="noopener" class="flex-1 min-w-0">
-                <img src="${API_BASE}/api/v1/snapshots/${ev.snapshot_id}/image" alt="snapshot" class="w-full max-h-20 object-cover rounded border border-slate-700" />
+              <a href="${snapshotImageUrl(ev.snapshot_id)}" target="_blank" rel="noopener" class="flex-1 min-w-0">
+                <img src="${snapshotImageUrl(ev.snapshot_id)}" alt="snapshot" class="w-full max-h-20 object-cover rounded border border-slate-700" />
               </a>
               <button type="button" onclick="openEventVision('${ev.snapshot_id}')" class="shrink-0 text-[9px] mono px-1.5 py-1 rounded border border-indigo-700/50 bg-indigo-950 text-indigo-200 hover:bg-indigo-900 whitespace-nowrap">AI Vision</button>
             </div>`
@@ -1764,13 +1818,13 @@
     }
 
     async function fetchCameraEvents(cameraId) {
-      const resp = await fetch(`${API_BASE}/api/v1/cameras/${cameraId}/events`);
+      const resp = await apiFetch(`${API_BASE}/api/v1/cameras/${cameraId}/events`);
       if (!resp.ok) return [];
       return resp.json();
     }
 
     async function runCameraMotionTest(cameraId) {
-      await fetch(`${API_BASE}/api/v1/cameras/${cameraId}/test-probe`, { method: 'POST' });
+      await apiFetch(`${API_BASE}/api/v1/cameras/${cameraId}/test-probe`, { method: 'POST' });
       await loadState();
       const events = await fetchCameraEvents(cameraId);
       const camera = (currentState.sensors || []).find(s => s.id === cameraId);
@@ -1787,10 +1841,10 @@
       let camera = stateCamera;
       try {
         if (!camera) {
-          const resp = await fetch(`${API_BASE}/api/v1/cameras/${cameraId}`);
+          const resp = await apiFetch(`${API_BASE}/api/v1/cameras/${cameraId}`);
           if (resp.ok) camera = await resp.json();
         } else {
-          const resp = await fetch(`${API_BASE}/api/v1/cameras/${cameraId}`);
+          const resp = await apiFetch(`${API_BASE}/api/v1/cameras/${cameraId}`);
           if (resp.ok) camera = { ...(await resp.json()), ...stateCamera };
         }
         const events = await fetchCameraEvents(cameraId);
@@ -1870,14 +1924,14 @@
         `${data.camera_name || 'Camera'} · ${ts} · ${Math.round((data.confidence || 0) * 100)}%`;
       const img = document.getElementById('entity-snapshot-img');
       img.onload = () => drawSnapshotBoundingBoxes();
-      img.src = `${API_BASE}/api/v1/snapshots/${data.snapshot_id}/image?t=${Date.now()}`;
+      img.src = `${snapshotImageUrl(data.snapshot_id)}${getAccessToken() ? '&' : '?'}t=${Date.now()}`;
       document.getElementById('entity-vlm-report').classList.add('hidden');
     }
 
     async function loadEntitySnapshot(trackId) {
       resetEntitySnapshotUi();
       try {
-        const res = await fetch(`${API_BASE}/api/v1/cop/entity/${trackId}/snapshot`);
+        const res = await apiFetch(`${API_BASE}/api/v1/cop/entity/${trackId}/snapshot`);
         if (res.status === 404) {
           document.getElementById('entity-snapshot-placeholder').classList.remove('hidden');
           return;
@@ -1893,7 +1947,7 @@
     async function generateTestSnapshot() {
       if (!selectedTrackId) return;
       try {
-        const res = await fetch(`${API_BASE}/api/v1/cop/entity/${selectedTrackId}/snapshot`, { method: 'POST' });
+        const res = await apiFetch(`${API_BASE}/api/v1/cop/entity/${selectedTrackId}/snapshot`, { method: 'POST' });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Generate failed');
         showEntitySnapshotRecord(data);
@@ -1907,7 +1961,7 @@
       document.getElementById('entity-vlm-loading').classList.remove('hidden');
       document.getElementById('entity-vlm-report').classList.add('hidden');
       try {
-        const res = await fetch(`${API_BASE}/api/v1/snapshots/${currentEntitySnapshotId}/vlm-analyze`, { method: 'POST' });
+        const res = await apiFetch(`${API_BASE}/api/v1/snapshots/${currentEntitySnapshotId}/vlm-analyze`, { method: 'POST' });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'VLM analysis failed');
         document.getElementById('entity-vlm-risk').textContent = data.risk_assessment || '—';
@@ -1942,7 +1996,7 @@
       resetEntitySnapshotUi();
       loadEntitySnapshot(trackId);
       try {
-        const res = await fetch(`${API_BASE}/api/v1/cop/entity/${trackId}/insight`, { method: 'POST' });
+        const res = await apiFetch(`${API_BASE}/api/v1/cop/entity/${trackId}/insight`, { method: 'POST' });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Insight failed');
         document.getElementById('entity-risk-badge').textContent = data.risk_level || '—';
@@ -2034,7 +2088,7 @@
       if (addGateMode) {
         toggleAddGateMode(false);
         try {
-          await fetch(`${API_BASE}/api/v1/chokepoints`, {
+          await apiFetch(`${API_BASE}/api/v1/chokepoints`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -2059,7 +2113,7 @@
         switchAdminTab('cameras');
         return;
       }
-      await fetch(`${API_BASE}/api/v1/interceptor/telemetry`, {
+      await apiFetch(`${API_BASE}/api/v1/interceptor/telemetry`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ lon, lat, unit_id: 'unit-alpha' })
@@ -2305,7 +2359,7 @@
 
     async function fetchAiSitrep() {
       try {
-        const res = await fetch(`${API_BASE}/api/v1/cop/ai-sitrep`, { method: 'POST' });
+        const res = await apiFetch(`${API_BASE}/api/v1/cop/ai-sitrep`, { method: 'POST' });
         const report = await res.json();
         const threat = report.threat_status || report.threat_level || 'SECURE';
         const defcon = report.defcon_level != null ? report.defcon_level : 5;
@@ -2345,7 +2399,7 @@
       out.classList.remove('hidden');
       out.textContent = 'Tactical Copilot reasoning...';
       try {
-        const res = await fetch(`${API_BASE}/api/v1/cop/ai-query`, {
+        const res = await apiFetch(`${API_BASE}/api/v1/cop/ai-query`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ query: val })
@@ -2419,7 +2473,7 @@
 
     async function refreshPredatorThreats() {
       try {
-        const res = await fetch(`${API_BASE}/api/v1/predators/threats`);
+        const res = await apiFetch(`${API_BASE}/api/v1/predators/threats`);
         if (!res.ok) return;
         const summary = await res.json();
         renderPredatorThreatUi(summary);
@@ -2429,7 +2483,7 @@
     }
 
     async function triggerDeterrent(threatId) {
-      await fetch(`${API_BASE}/api/v1/predators/${threatId}/trigger-deterrent`, {
+      await apiFetch(`${API_BASE}/api/v1/predators/${threatId}/trigger-deterrent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ deterrent_type: 'acoustic_siren' })
@@ -2442,7 +2496,7 @@
       const originalText = btn ? btn.textContent : '';
       if (btn) btn.textContent = 'Seeding...';
       try {
-        await fetch(`${API_BASE}/api/v1/predators/simulate-incursion`, { method: 'POST' });
+        await apiFetch(`${API_BASE}/api/v1/predators/simulate-incursion`, { method: 'POST' });
         await loadState();
         await refreshPredatorThreats();
         await fetchAiSitrep();
@@ -2477,7 +2531,7 @@
       const tbody = document.getElementById('rollcall-tbody');
       loading.classList.remove('hidden');
       try {
-        const res = await fetch(`${API_BASE}/api/v1/reports/herd-rollcall`);
+        const res = await apiFetch(`${API_BASE}/api/v1/reports/herd-rollcall`);
         if (!res.ok) throw new Error('Roll-call fetch failed');
         const data = await res.json();
         const items = data.items || [];
@@ -2517,13 +2571,23 @@
       }
     }
 
-    function exportRollcallCsv() {
-      window.location.href = `${API_BASE}/api/v1/reports/herd-rollcall/csv`;
+    async function exportRollcallCsv() {
+      const res = await apiFetch(`${API_BASE}/api/v1/reports/herd-rollcall/csv`);
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `herd_rollcall_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
     }
 
     async function loadState() {
       try {
-        const res = await fetch(`${API_BASE}/api/v1/cop/state`);
+        const res = await apiFetch(`${API_BASE}/api/v1/cop/state`);
         const state = await res.json();
         renderState(state);
         await refreshPredatorThreats();
@@ -2533,7 +2597,7 @@
     }
 
     async function updateDirectiveStatus(id, status) {
-      await fetch(`${API_BASE}/api/v1/directives/${id}/status`, {
+      await apiFetch(`${API_BASE}/api/v1/directives/${id}/status`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status })
@@ -2547,7 +2611,7 @@
       const originalText = btn.textContent;
       btn.textContent = 'Running...';
       try {
-        await fetch(`${API_BASE}/api/v1/sim/run-scenario`, {
+        await apiFetch(`${API_BASE}/api/v1/sim/run-scenario`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name })
@@ -2560,7 +2624,7 @@
     }
 
     async function resetSimulation() {
-      await fetch(`${API_BASE}/api/v1/sim/reset`, { method: 'POST' });
+      await apiFetch(`${API_BASE}/api/v1/sim/reset`, { method: 'POST' });
       await loadState();
       await fetchAiSitrep();
     }
@@ -2568,7 +2632,7 @@
     async function injectDetection() {
       const camera_name = document.getElementById('sel-camera').value;
       const entity_class = document.getElementById('sel-class').value;
-      await fetch(`${API_BASE}/api/v1/sim/inject`, {
+      await apiFetch(`${API_BASE}/api/v1/sim/inject`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ camera_name, entity_class })
@@ -2586,20 +2650,14 @@
       if (btn) btn.setAttribute('aria-pressed', fleetActiveOnly ? 'true' : 'false');
       if (currentState) renderState(currentState);
     });
-    loadDomainProfile();
-    populateCameraSelect();
-    loadZones();
-    loadState().then(() => fetchAiSitrep());
+    if (getAccessToken()) {
+      loadDomainProfile();
+      populateCameraSelect();
+      loadZones();
+      loadState().then(() => fetchAiSitrep());
+      connectCopStream();
+    }
     startKinematicLoop();
-    const es = new EventSource(`${API_BASE}/api/v1/cop/stream`);
-    es.addEventListener('cop_state', e => {
-      renderState(JSON.parse(e.data));
-      fetchAiSitrep();
-    });
-    es.addEventListener('cop_update', () => {
-      loadState();
-      fetchAiSitrep();
-    });
   </script>
 </body>
 </html>

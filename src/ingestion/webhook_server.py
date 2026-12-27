@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import hmac
 import logging
 from datetime import datetime, timezone
 from email import policy
 from email.parser import BytesParser
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
+from src.common.config import settings
 from src.common.schemas import DetectionEventInbound
 from src.ingestion.mime_utils import extract_jpeg_attachments
 from src.ingestion.queue import enqueue_inbound, get_ingestion_queue
@@ -25,9 +27,8 @@ async def smtp_webhook(
     email_raw: Optional[str] = Form(None, alias="email"),
     attachment: Optional[UploadFile] = File(None),
 ) -> Dict[str, str]:
-    """
-    Accept SendGrid/AWS SES style inbound parse payloads and enqueue JPEG snapshots.
-    """
+    """Accept SendGrid/AWS SES style inbound parse payloads and enqueue JPEG snapshots."""
+    _verify_webhook_secret(request)
     queue = get_ingestion_queue()
     received_at = datetime.now(timezone.utc)
     content_type = request.headers.get("content-type", "")
@@ -108,6 +109,24 @@ async def _enqueue_from_json(
                 image_filename=item.get("filename") or "snapshot.jpg",
             )
             await enqueue_inbound(queue, inbound)
+
+
+def _verify_webhook_secret(request: Request) -> None:
+    expected = settings.WEBHOOK_SECRET
+    is_prod = settings.ENVIRONMENT.strip().lower() == "production"
+    if not expected:
+        if is_prod:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="WEBHOOK_SECRET must be configured in production",
+            )
+        return
+    provided = request.headers.get("x-webhook-secret", "")
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing webhook secret",
+        )
 
 
 def _parse_sender_from_raw_email(raw: str) -> str:

@@ -1,4 +1,4 @@
-"""Authentication and admin user management routes (spec 10)."""
+"""Authentication and admin user management routes."""
 
 from __future__ import annotations
 

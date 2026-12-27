@@ -1,14 +1,21 @@
-"""VLM forensic snapshot gallery API (spec 16)."""
+"""VLM forensic snapshot gallery API."""
 
 from __future__ import annotations
 
 from typing import List
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from src.common.auth import (
+    User,
+    UserRole,
+    get_current_user,
+    get_current_user_or_query_token,
+    require_role,
+)
 from src.ingestion.vlm_inspector import (
     BoundingBoxOverlay,
     SnapshotRecord,
@@ -26,13 +33,20 @@ class GenerateTrackSnapshotRequest(BaseModel):
 
 
 @router.get("/api/v1/cameras/{camera_id}/snapshots", response_model=List[SnapshotRecord])
-async def list_camera_snapshots(camera_id: UUID, limit: int = 10) -> List[SnapshotRecord]:
+async def list_camera_snapshots(
+    camera_id: UUID,
+    limit: int = 10,
+    _: User = Depends(get_current_user),
+) -> List[SnapshotRecord]:
     inspector = get_vlm_inspector()
     return inspector.get_camera_snapshots(camera_id, limit=limit)
 
 
 @router.get("/api/v1/snapshots/{snapshot_id}/image")
-async def get_snapshot_image(snapshot_id: UUID) -> Response:
+async def get_snapshot_image(
+    snapshot_id: UUID,
+    _: User = Depends(get_current_user_or_query_token),
+) -> Response:
     inspector = get_vlm_inspector()
     if inspector.get_snapshot(snapshot_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Snapshot not found")
@@ -46,7 +60,10 @@ async def get_snapshot_image(snapshot_id: UUID) -> Response:
     "/api/v1/snapshots/{snapshot_id}/vlm-analyze",
     response_model=VlmInspectionReport,
 )
-async def vlm_analyze_snapshot(snapshot_id: UUID) -> VlmInspectionReport:
+async def vlm_analyze_snapshot(
+    snapshot_id: UUID,
+    _: User = Depends(get_current_user),
+) -> VlmInspectionReport:
     inspector = get_vlm_inspector()
     try:
         return await inspector.analyze_snapshot(snapshot_id)
@@ -58,7 +75,10 @@ async def vlm_analyze_snapshot(snapshot_id: UUID) -> VlmInspectionReport:
 
 
 @router.get("/api/v1/cop/entity/{track_id}/snapshot", response_model=SnapshotRecord)
-async def get_entity_track_snapshot(track_id: UUID) -> SnapshotRecord:
+async def get_entity_track_snapshot(
+    track_id: UUID,
+    _: User = Depends(get_current_user),
+) -> SnapshotRecord:
     inspector = get_vlm_inspector()
     record = inspector.get_track_snapshot(track_id)
     if record is None:
@@ -77,6 +97,7 @@ async def get_entity_track_snapshot(track_id: UUID) -> SnapshotRecord:
 async def generate_entity_track_snapshot(
     track_id: UUID,
     body: GenerateTrackSnapshotRequest | None = None,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
 ) -> SnapshotRecord:
     """Create a synthetic test snapshot linked to an entity track (COP UI)."""
     req = body or GenerateTrackSnapshotRequest()

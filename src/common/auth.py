@@ -1,4 +1,4 @@
-"""JWT authentication, password hashing, and user persistence (spec 10)."""
+"""JWT authentication, password hashing, and user persistence."""
 
 from __future__ import annotations
 
@@ -295,6 +295,26 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user
+
+
+async def get_current_user_or_query_token(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> User:
+    """Authenticate via Authorization Bearer header or ?token= for SSE/img requests."""
+    auth_header = request.headers.get("authorization", "")
+    token = ""
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+    if not token:
+        token = request.query_params.get("token", "").strip()
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return await get_current_user(token=token, session=session)
 
 
 def require_role(*roles: UserRole):

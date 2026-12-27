@@ -1,4 +1,4 @@
-"""Real-time SLA monitoring and latency percentile aggregation (spec 12)."""
+"""Real-time SLA monitoring and latency percentile aggregation."""
 
 from __future__ import annotations
 
@@ -9,8 +9,10 @@ from datetime import datetime, timezone
 from typing import Any, Deque, Dict, List, Optional, Sequence
 
 import numpy as np
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
+
+from src.common.auth import User, UserRole, get_current_user, require_role
 
 logger = logging.getLogger(__name__)
 
@@ -246,7 +248,9 @@ sla_router = APIRouter(prefix="/api/v1/sla", tags=["sla"])
 
 
 @sla_router.get("/summary", response_model=SlaDashboardSummary)
-async def get_sla_summary_endpoint() -> SlaDashboardSummary:
+async def get_sla_summary_endpoint(
+    _: User = Depends(get_current_user),
+) -> SlaDashboardSummary:
     from src.web.app import build_cop_state
 
     state = await build_cop_state()
@@ -255,19 +259,28 @@ async def get_sla_summary_endpoint() -> SlaDashboardSummary:
 
 
 @sla_router.post("/record")
-async def record_latency_endpoint(body: RecordLatencyRequest) -> Dict[str, str]:
+async def record_latency_endpoint(
+    body: RecordLatencyRequest,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
+) -> Dict[str, str]:
     get_sla_service().record_latency(body.component, body.latency_ms)
     return {"status": "recorded", "component": body.component}
 
 
 @sla_router.post("/record-alert")
-async def record_alert_endpoint(body: RecordAlertDeliveryRequest) -> Dict[str, str]:
+async def record_alert_endpoint(
+    body: RecordAlertDeliveryRequest,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
+) -> Dict[str, str]:
     get_sla_service().record_alert_delivery(body.duration_s)
     return {"status": "recorded"}
 
 
 @sla_router.post("/run-benchmark", response_model=SlaDashboardSummary)
-async def run_benchmark_endpoint(runs: int = 25) -> SlaDashboardSummary:
+async def run_benchmark_endpoint(
+    runs: int = 25,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
+) -> SlaDashboardSummary:
     import asyncio
     from tools.benchmark import run_all_benchmarks_efficient
 

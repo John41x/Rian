@@ -10,13 +10,15 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from src.web.app import app, build_cop_state
+from tests.conftest import override_auth
 
 
 @pytest.fixture
 async def client():
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
+    with override_auth(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            yield ac
 
 
 @pytest.mark.asyncio

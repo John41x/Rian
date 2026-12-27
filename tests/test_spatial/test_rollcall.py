@@ -30,9 +30,12 @@ def rollcall_service(zone_manager: ZoneManager) -> RollCallService:
 
 @pytest.fixture
 async def client():
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
+    from tests.conftest import override_auth
+
+    with override_auth(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            yield ac
 
 
 def _track_payload(

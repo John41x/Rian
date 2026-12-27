@@ -55,9 +55,12 @@ def _cow_near_perimeter_state() -> dict:
 
 @pytest.fixture
 async def client():
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
+    from tests.conftest import override_auth
+
+    with override_auth(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            yield ac
 
 
 class TestUncertaintyRadius:

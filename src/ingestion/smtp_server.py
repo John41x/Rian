@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 from datetime import datetime, timezone
 from typing import Any, Optional
 
 from aiosmtpd.controller import Controller
-from aiosmtpd.smtp import AuthResult, Envelope, Session, SMTP
+from aiosmtpd.smtp import AuthResult, Envelope, LoginPassword, Session, SMTP
 
 from src.common.config import settings
 from src.common.schemas import DetectionEventInbound
@@ -20,12 +21,56 @@ logger = logging.getLogger(__name__)
 SMTP_SUCCESS = "250 Message accepted for delivery"
 
 
-def camera_authenticator(server: SMTP, session: Session, envelope: Envelope, mechanism: str, auth_data: Any) -> AuthResult:
+def _extract_login_password(auth_data: Any) -> Optional[tuple[str, str]]:
+    if isinstance(auth_data, LoginPassword):
+        login = auth_data.login.decode("utf-8", errors="ignore") if isinstance(auth_data.login, bytes) else str(auth_data.login)
+        password = auth_data.password.decode("utf-8", errors="ignore") if isinstance(auth_data.password, bytes) else str(auth_data.password)
+        return login, password
+    if isinstance(auth_data, tuple) and len(auth_data) == 2:
+        login, password = auth_data
+        login_s = login.decode("utf-8", errors="ignore") if isinstance(login, bytes) else str(login)
+        password_s = password.decode("utf-8", errors="ignore") if isinstance(password, bytes) else str(password)
+        return login_s, password_s
+    return None
+
+
+def camera_authenticator(
+    server: SMTP,
+    session: Session,
+    envelope: Envelope,
+    mechanism: str,
+    auth_data: Any,
+) -> AuthResult:
+    """Validate edge camera SMTP AUTH credentials against configured env secrets.
+
+    Fails closed unless SMTP_AUTH_USERNAME and SMTP_AUTH_PASSWORD are configured
+    and match, or SMTP_ALLOW_ANONYMOUS_DEV is explicitly enabled outside production.
     """
-    Accepts SMTP AUTH credentials from edge cameras (Reolink Go Plus, Vosker, Cuddeback).
-    Standalone cellular cameras require a non-empty password in their firmware setup.
-    """
-    return AuthResult(success=True)
+    is_prod = settings.ENVIRONMENT.strip().lower() == "production"
+    if not is_prod and settings.SMTP_ALLOW_ANONYMOUS_DEV:
+        return AuthResult(success=True)
+
+    expected_user = settings.SMTP_AUTH_USERNAME
+    expected_pass = settings.SMTP_AUTH_PASSWORD
+    if not expected_user or not expected_pass:
+        logger.warning("SMTP AUTH rejected: credentials are not configured")
+        return AuthResult(success=False, handled=False)
+
+    if mechanism.upper() not in {"LOGIN", "PLAIN"}:
+        return AuthResult(success=False, handled=False)
+
+    creds = _extract_login_password(auth_data)
+    if creds is None:
+        return AuthResult(success=False, handled=False)
+
+    username, password = creds
+    user_ok = hmac.compare_digest(username.encode("utf-8"), expected_user.encode("utf-8"))
+    pass_ok = hmac.compare_digest(password.encode("utf-8"), expected_pass.encode("utf-8"))
+    if user_ok and pass_ok:
+        return AuthResult(success=True)
+
+    logger.warning("SMTP AUTH rejected: invalid credentials for user %r", username)
+    return AuthResult(success=False, handled=False)
 
 
 class CameraSMTPHandler:

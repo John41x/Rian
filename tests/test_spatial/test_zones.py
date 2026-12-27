@@ -17,9 +17,12 @@ from src.web.zone_routes import reset_zone_manager
 
 @pytest.fixture
 async def client():
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
+    from tests.conftest import override_auth
+
+    with override_auth(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            yield ac
 
 
 def test_get_domain_profile_ranch_livestock():

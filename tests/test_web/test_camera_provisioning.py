@@ -46,6 +46,15 @@ async def client(db_available):
     app = create_app()
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        login = await ac.post(
+            "/api/v1/auth/login",
+            json={
+                "email": settings.FIRST_SUPERUSER,
+                "password": settings.FIRST_SUPERUSER_PASSWORD,
+            },
+        )
+        assert login.status_code == 200
+        ac.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
         yield ac
 
 

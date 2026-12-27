@@ -50,8 +50,57 @@ async def test_smtp_handler_acks_without_image(synthetic_jpeg_bytes):
     assert queue.empty()
 
 
-def test_camera_authenticator_accepts_credentials():
+def test_camera_authenticator_fails_closed_without_config(monkeypatch):
     from src.ingestion.smtp_server import camera_authenticator
+
+    monkeypatch.setattr("src.ingestion.smtp_server.settings.ENVIRONMENT", "development")
+    monkeypatch.setattr("src.ingestion.smtp_server.settings.SMTP_ALLOW_ANONYMOUS_DEV", False)
+    monkeypatch.setattr("src.ingestion.smtp_server.settings.SMTP_AUTH_USERNAME", None)
+    monkeypatch.setattr("src.ingestion.smtp_server.settings.SMTP_AUTH_PASSWORD", None)
+
+    res = camera_authenticator(None, None, None, "LOGIN", None)
+    assert res.success is False
+
+
+def test_camera_authenticator_validates_configured_credentials(monkeypatch):
+    from aiosmtpd.smtp import LoginPassword
+    from src.ingestion.smtp_server import camera_authenticator
+
+    monkeypatch.setattr("src.ingestion.smtp_server.settings.ENVIRONMENT", "production")
+    monkeypatch.setattr("src.ingestion.smtp_server.settings.SMTP_ALLOW_ANONYMOUS_DEV", True)
+    monkeypatch.setattr("src.ingestion.smtp_server.settings.SMTP_AUTH_USERNAME", "edge-cam")
+    monkeypatch.setattr("src.ingestion.smtp_server.settings.SMTP_AUTH_PASSWORD", "s3cret-pass")
+
+    # Wrong password rejected even if anonymous dev flag is accidentally set in prod
+    bad = camera_authenticator(
+        None, None, None, "LOGIN", LoginPassword(b"edge-cam", b"wrong")
+    )
+    assert bad.success is False
+
+    # Missing auth payload rejected
+    empty = camera_authenticator(None, None, None, "PLAIN", None)
+    assert empty.success is False
+
+    # Unsupported mechanism rejected
+    unsupported = camera_authenticator(
+        None, None, None, "CRAM-MD5", LoginPassword(b"edge-cam", b"s3cret-pass")
+    )
+    assert unsupported.success is False
+
+    # Exact match accepted
+    ok = camera_authenticator(
+        None, None, None, "LOGIN", LoginPassword(b"edge-cam", b"s3cret-pass")
+    )
+    assert ok.success is True
+
+
+def test_camera_authenticator_allows_anonymous_only_in_explicit_dev(monkeypatch):
+    from src.ingestion.smtp_server import camera_authenticator
+
+    monkeypatch.setattr("src.ingestion.smtp_server.settings.ENVIRONMENT", "development")
+    monkeypatch.setattr("src.ingestion.smtp_server.settings.SMTP_ALLOW_ANONYMOUS_DEV", True)
+    monkeypatch.setattr("src.ingestion.smtp_server.settings.SMTP_AUTH_USERNAME", None)
+    monkeypatch.setattr("src.ingestion.smtp_server.settings.SMTP_AUTH_PASSWORD", None)
 
     res = camera_authenticator(None, None, None, "LOGIN", None)
     assert res.success is True

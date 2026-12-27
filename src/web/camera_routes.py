@@ -1,4 +1,4 @@
-"""Camera fleet provisioning and management API (spec 11)."""
+"""Camera fleet provisioning and management API."""
 
 from __future__ import annotations
 
@@ -7,11 +7,12 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.common.auth import User, UserRole, get_current_user, require_role
 from src.common.database import async_session_factory
 from src.common.schemas import BoundingBox, DetectionEventProcessed, DetectionItem, EntityClass
 
@@ -160,7 +161,10 @@ def _event_row_to_item(row: Dict[str, Any]) -> CameraEventItem:
 
 
 @router.get("/api/v1/cameras/{camera_id}", response_model=CameraDetailResponse)
-async def get_camera(camera_id: UUID) -> CameraDetailResponse:
+async def get_camera(
+    camera_id: UUID,
+    _: User = Depends(get_current_user),
+) -> CameraDetailResponse:
     async with async_session_factory() as session:
         row = await _fetch_camera(session, camera_id)
     if not row:
@@ -172,6 +176,7 @@ async def get_camera(camera_id: UUID) -> CameraDetailResponse:
 async def list_camera_events(
     camera_id: UUID,
     limit: int = Query(20, ge=1, le=100),
+    _: User = Depends(get_current_user),
 ) -> List[CameraEventItem]:
     async with async_session_factory() as session:
         existing = await _fetch_camera(session, camera_id)
@@ -203,7 +208,9 @@ async def list_camera_events(
 
 
 @router.get("/api/v1/cameras", response_model=List[CameraDetailResponse])
-async def list_cameras() -> List[CameraDetailResponse]:
+async def list_cameras(
+    _: User = Depends(get_current_user),
+) -> List[CameraDetailResponse]:
     async with async_session_factory() as session:
         result = await session.execute(
             text(_SELECT_CAMERA_SQL + " ORDER BY node_name")
@@ -217,7 +224,10 @@ async def list_cameras() -> List[CameraDetailResponse]:
     response_model=CameraDetailResponse,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_camera(body: CameraCreateRequest) -> CameraDetailResponse:
+async def create_camera(
+    body: CameraCreateRequest,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
+) -> CameraDetailResponse:
     camera_id = uuid4()
     battery = body.battery_level if body.battery_level is not None else 100
     async with async_session_factory() as session:
@@ -272,7 +282,11 @@ async def create_camera(body: CameraCreateRequest) -> CameraDetailResponse:
 
 
 @router.patch("/api/v1/cameras/{camera_id}", response_model=CameraDetailResponse)
-async def update_camera(camera_id: UUID, body: CameraUpdateRequest) -> CameraDetailResponse:
+async def update_camera(
+    camera_id: UUID,
+    body: CameraUpdateRequest,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
+) -> CameraDetailResponse:
     updates: Dict[str, Any] = {}
     set_parts: List[str] = []
 
@@ -339,7 +353,10 @@ async def update_camera(camera_id: UUID, body: CameraUpdateRequest) -> CameraDet
 
 
 @router.delete("/api/v1/cameras/{camera_id}", status_code=status.HTTP_200_OK)
-async def decommission_camera(camera_id: UUID) -> Dict[str, str]:
+async def decommission_camera(
+    camera_id: UUID,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
+) -> Dict[str, str]:
     async with async_session_factory() as session:
         existing = await _fetch_camera(session, camera_id)
         if not existing:
@@ -398,6 +415,7 @@ def _record_probe_snapshot(
 async def camera_deterrent(
     camera_id: UUID,
     body: Optional[CameraDeterrentRequest] = None,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
 ) -> Dict[str, Any]:
     async with async_session_factory() as session:
         row = await _fetch_camera(session, camera_id)
@@ -429,7 +447,10 @@ async def camera_deterrent(
 
 
 @router.post("/api/v1/cameras/{camera_id}/test-probe")
-async def camera_test_probe(camera_id: UUID) -> Dict[str, Any]:
+async def camera_test_probe(
+    camera_id: UUID,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
+) -> Dict[str, Any]:
     async with async_session_factory() as session:
         row = await _fetch_camera(session, camera_id)
     if not row:

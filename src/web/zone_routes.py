@@ -1,4 +1,4 @@
-"""Spatial zones and domain profile API (spec 13)."""
+"""Spatial zones and domain profile API."""
 
 from __future__ import annotations
 
@@ -7,10 +7,11 @@ import logging
 from typing import Any, Dict, List, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from src.common.auth import User, UserRole, get_current_user, require_role
 from src.common.config import settings
 from src.common.database import async_session_factory
 from src.common.domains import DomainProfile, get_domain_profile
@@ -141,7 +142,9 @@ async def _persist_zone_feature(feature: Dict[str, Any]) -> None:
 
 
 @router.get("/api/v1/zones")
-async def list_zones_endpoint() -> Dict[str, Any]:
+async def list_zones_endpoint(
+    _: User = Depends(get_current_user),
+) -> Dict[str, Any]:
     manager = get_zone_manager()
     await manager.load_from_database()
     tracks = await _fetch_active_tracks()
@@ -150,7 +153,9 @@ async def list_zones_endpoint() -> Dict[str, Any]:
 
 
 @router.get("/api/v1/zones/breaches", response_model=List[GeofenceBreachEvent])
-async def list_geofence_breaches() -> List[GeofenceBreachEvent]:
+async def list_geofence_breaches(
+    _: User = Depends(get_current_user),
+) -> List[GeofenceBreachEvent]:
     manager = get_zone_manager()
     await manager.load_from_database()
     tracks = await _fetch_active_tracks()
@@ -158,7 +163,10 @@ async def list_geofence_breaches() -> List[GeofenceBreachEvent]:
 
 
 @router.post("/api/v1/zones", status_code=status.HTTP_201_CREATED)
-async def create_zone_endpoint(request: ZoneCreateRequest) -> Dict[str, Any]:
+async def create_zone_endpoint(
+    request: ZoneCreateRequest,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
+) -> Dict[str, Any]:
     manager = get_zone_manager()
     try:
         feature = manager.create_zone(request)
@@ -173,7 +181,9 @@ async def create_zone_endpoint(request: ZoneCreateRequest) -> Dict[str, Any]:
 
 @router.put("/api/v1/zones/{zone_id}")
 async def update_zone_endpoint(
-    zone_id: str, update: ZoneUpdateRequest
+    zone_id: str,
+    update: ZoneUpdateRequest,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
 ) -> Dict[str, Any]:
     manager = get_zone_manager()
     updated = manager.update_zone(zone_id, update)
@@ -187,7 +197,10 @@ async def update_zone_endpoint(
 
 
 @router.delete("/api/v1/zones/{zone_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_zone_endpoint(zone_id: str) -> None:
+async def delete_zone_endpoint(
+    zone_id: str,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
+) -> None:
     manager = get_zone_manager()
     if not manager.delete_zone(zone_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Zone not found")
@@ -212,13 +225,16 @@ async def delete_zone_endpoint(zone_id: str) -> None:
 
 
 @router.get("/api/v1/domain-profile", response_model=DomainProfile)
-async def domain_profile_endpoint() -> DomainProfile:
+async def domain_profile_endpoint(
+    _: User = Depends(get_current_user),
+) -> DomainProfile:
     return get_domain_profile()
 
 
 @router.post("/api/v1/domain-profile", response_model=DomainProfile)
 async def set_domain_profile_endpoint(
     body: DomainProfileSwitchRequest,
+    _: User = Depends(require_role(UserRole.ADMIN)),
 ) -> DomainProfile:
     profile_type = body.profile_type.strip()
     if profile_type not in _VALID_PROFILE_TYPES:
@@ -237,6 +253,7 @@ async def set_domain_profile_endpoint(
 @router.post("/api/v1/chokepoints", status_code=status.HTTP_201_CREATED)
 async def create_chokepoint_endpoint(
     body: ChokepointCreateRequest,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
 ) -> Dict[str, Any]:
     if body.chokepoint_type not in _VALID_CHOKEPOINT_TYPES:
         raise HTTPException(
@@ -286,6 +303,7 @@ async def create_chokepoint_endpoint(
 async def latch_chokepoint_endpoint(
     chokepoint_id: UUID,
     body: ChokepointLatchRequest,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
 ) -> Dict[str, Any]:
     async with async_session_factory() as session:
         result = await session.execute(

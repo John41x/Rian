@@ -74,12 +74,15 @@ def test_sla_service_records_and_summarizes_status():
 
 @pytest.mark.asyncio
 async def test_get_sla_summary_endpoint():
+    from tests.conftest import override_auth
+
     app = create_app()
     svc = get_sla_service()
     svc.record_latency("intercept_routing", 5.0)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        resp = await client.get("/api/v1/sla/summary")
+    with override_auth(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/sla/summary")
     assert resp.status_code == 200
     body = resp.json()
     assert "tier1_hotpath_sla" in body
@@ -89,15 +92,18 @@ async def test_get_sla_summary_endpoint():
 
 @pytest.mark.asyncio
 async def test_post_sla_record_endpoint():
+    from tests.conftest import override_auth
+
     app = create_app()
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        post = await client.post(
-            "/api/v1/sla/record",
-            json={"component": "yolo_reid_inference", "latency_ms": 22.5},
-        )
-        assert post.status_code == 200
-        summary = await client.get("/api/v1/sla/summary")
+    with override_auth(app):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            post = await client.post(
+                "/api/v1/sla/record",
+                json={"component": "yolo_reid_inference", "latency_ms": 22.5},
+            )
+            assert post.status_code == 200
+            summary = await client.get("/api/v1/sla/summary")
     assert summary.status_code == 200
     metric = summary.json()["tier1_hotpath_sla"]["yolo_reid_inference"]
     assert metric["samples_count"] == 1

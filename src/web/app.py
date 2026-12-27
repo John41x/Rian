@@ -1,6 +1,4 @@
-"""
-FastAPI Common Operating Picture (COP) dashboard and REST/SSE APIs (spec 04 §5).
-"""
+"""FastAPI Common Operating Picture (COP) dashboard and REST/SSE APIs."""
 
 from __future__ import annotations
 
@@ -14,13 +12,21 @@ from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.common.auth import (
+    User,
+    UserRole,
+    get_current_user,
+    get_current_user_or_query_token,
+    require_role,
+)
+from src.common.config import settings
 from src.common.database import async_session_factory
 from src.common.schemas import PointLonLat
 from src.ingestion.webhook_server import router as webhook_router
@@ -95,7 +101,7 @@ def create_app() -> FastAPI:
     application = FastAPI(title="Rian COP", version="1.0.0", lifespan=lifespan)
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=settings.cors_origin_list,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -130,12 +136,21 @@ def create_app() -> FastAPI:
             return _COP_HTML_PATH.read_text(encoding="utf-8")
         return _COP_HTML
 
+    @application.get("/health")
+    async def healthcheck() -> Dict[str, str]:
+        return {"status": "ok"}
+
     @application.get("/api/v1/cop/state", response_model=CopState)
-    async def cop_state() -> CopState:
+    async def cop_state(
+        _: User = Depends(get_current_user),
+    ) -> CopState:
         return await build_cop_state()
 
     @application.get("/api/v1/cop/stream")
-    async def cop_stream(max_events: Optional[int] = None) -> StreamingResponse:
+    async def cop_stream(
+        max_events: Optional[int] = None,
+        _: User = Depends(get_current_user_or_query_token),
+    ) -> StreamingResponse:
         queue: asyncio.Queue = asyncio.Queue(maxsize=32)
         _sse_subscribers.append(queue)
 
@@ -166,7 +181,10 @@ def create_app() -> FastAPI:
         )
 
     @application.post("/api/v1/interceptor/telemetry")
-    async def interceptor_telemetry(body: InterceptorTelemetry) -> Dict[str, Any]:
+    async def interceptor_telemetry(
+        body: InterceptorTelemetry,
+        _: User = Depends(get_current_user),
+    ) -> Dict[str, Any]:
         global _interceptor_position
         _interceptor_position = (body.lon, body.lat)
         routes: Dict[str, Any] = {}
@@ -206,6 +224,7 @@ def create_app() -> FastAPI:
     async def update_directive_status(
         directive_id: UUID,
         body: DirectiveStatusUpdate,
+        _: User = Depends(get_current_user),
     ) -> Dict[str, Any]:
         async with async_session_factory() as session:
             row = await session.execute(
@@ -243,7 +262,10 @@ def create_app() -> FastAPI:
         return {"directive_id": str(directive_id), "status": body.status}
 
     @application.post("/api/v1/sim/run-scenario")
-    async def run_scenario_endpoint(body: Dict[str, Any]) -> Dict[str, Any]:
+    async def run_scenario_endpoint(
+        body: Dict[str, Any],
+        _: User = Depends(require_role(UserRole.ADMIN)),
+    ) -> Dict[str, Any]:
         scenario_name = body.get("name", "vehicle_intrusion")
         from tools.scenarios import SCENARIOS
 
@@ -257,7 +279,9 @@ def create_app() -> FastAPI:
         return {"status": "success", "result": res}
 
     @application.post("/api/v1/sim/reset")
-    async def reset_simulation() -> Dict[str, str]:
+    async def reset_simulation(
+        _: User = Depends(require_role(UserRole.ADMIN)),
+    ) -> Dict[str, str]:
         async with async_session_factory() as session:
             try:
                 await session.execute(text("DELETE FROM tactical_directives"))
@@ -273,7 +297,10 @@ def create_app() -> FastAPI:
         return {"status": "reset_complete"}
 
     @application.post("/api/v1/sim/inject")
-    async def inject_detection_endpoint(body: Dict[str, Any]) -> Dict[str, Any]:
+    async def inject_detection_endpoint(
+        body: Dict[str, Any],
+        _: User = Depends(require_role(UserRole.ADMIN)),
+    ) -> Dict[str, Any]:
         camera_name = body.get("camera_name", "cam-gate-north")
         entity_class_str = body.get("entity_class", "truck")
         from uuid import uuid4
@@ -359,14 +386,19 @@ def create_app() -> FastAPI:
         return {"status": "injected", "tracks": [t.track_code for t in updated_tracks]}
 
     @application.post("/api/v1/cop/ai-sitrep")
-    async def ai_sitrep_endpoint() -> Dict[str, Any]:
+    async def ai_sitrep_endpoint(
+        _: User = Depends(get_current_user),
+    ) -> Dict[str, Any]:
         from src.dispatch.llm_copilot import TacticalCopilot
         state = await build_cop_state()
         copilot = TacticalCopilot()
         return await copilot.generate_sitrep(state.model_dump(mode="json"))
 
     @application.post("/api/v1/cop/ai-query")
-    async def ai_query_endpoint(body: Dict[str, str]) -> Dict[str, Any]:
+    async def ai_query_endpoint(
+        body: Dict[str, str],
+        _: User = Depends(get_current_user),
+    ) -> Dict[str, Any]:
         query = body.get("query", "")
         from src.dispatch.llm_copilot import TacticalCopilot
         state = await build_cop_state()
@@ -375,7 +407,10 @@ def create_app() -> FastAPI:
         return {"query": query, "response": answer, "provider": copilot.provider}
 
     @application.post("/api/v1/cop/entity/{track_id}/insight")
-    async def entity_insight_endpoint(track_id: str):
+    async def entity_insight_endpoint(
+        track_id: str,
+        _: User = Depends(get_current_user),
+    ):
         from src.dispatch.llm_copilot import EntityTrackNotFoundError, TacticalCopilot
 
         state = await build_cop_state()

@@ -1,16 +1,17 @@
-"""Predator threat detection REST API (spec 17)."""
+"""Predator threat detection REST API."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from geopy.distance import geodesic
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from src.common.auth import User, UserRole, get_current_user, require_role
 from src.common.database import async_session_factory
 from src.common.schemas import EntityClass
 from src.tracking.predator_service import (
@@ -38,7 +39,9 @@ async def _fetch_active_track_dicts() -> List[Dict[str, Any]]:
 
 
 @router.get("/threats", response_model=PredatorProximitySummary)
-async def list_predator_threats() -> PredatorProximitySummary:
+async def list_predator_threats(
+    _: User = Depends(get_current_user),
+) -> PredatorProximitySummary:
     tracks = await _fetch_active_track_dicts()
     service = get_predator_service()
     return service.evaluate_threats(tracks)
@@ -48,6 +51,7 @@ async def list_predator_threats() -> PredatorProximitySummary:
 async def trigger_predator_deterrent(
     threat_id: UUID,
     body: TriggerDeterrentBody | None = None,
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
 ) -> PredatorThreatEvent:
     deterrent_type = (body.deterrent_type if body else "acoustic_siren")
     service = get_predator_service()
@@ -73,7 +77,9 @@ async def trigger_predator_deterrent(
 
 
 @router.post("/simulate-incursion", response_model=PredatorThreatEvent)
-async def simulate_predator_incursion() -> PredatorThreatEvent:
+async def simulate_predator_incursion(
+    _: User = Depends(require_role(UserRole.ADMIN, UserRole.OPERATOR)),
+) -> PredatorThreatEvent:
     now = datetime.now(timezone.utc)
     coyote_lon = HERD_COW_04_LON
     coyote_lat = HERD_COW_04_LAT
