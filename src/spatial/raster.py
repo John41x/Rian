@@ -1,5 +1,5 @@
 """
-Terrain friction and cost-surface generation per specs/02-spatial-database-rasters.md.
+Terrain friction and cost-surface generation.
 
 Tobler hiking speed: v = 6 * exp(-3.5 * |tan(theta) + 0.05|) km/h
 Impedance: seconds per meter = 3.6 / v_kmh
