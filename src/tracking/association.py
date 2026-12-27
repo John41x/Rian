@@ -1,16 +1,15 @@
-"""HMM track association and entity_tracks persistence (spec §3.2)."""
+"""Track association and entity_tracks persistence using spatiotemporal gating and cost-distance scoring."""
 
 from __future__ import annotations
 
 import logging
 import math
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID, uuid4
 
 import numpy as np
-from geopy.distance import geodesic
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -20,11 +19,10 @@ from src.spatial.service import SpatialService
 from src.tracking.constants import (
     CLASS_HEADING_KAPPA,
     SIGMA_T_SECONDS,
+    SIMILAR_CLASS_PROB,
     TAU_ASSOCIATE,
-    VISUAL_SIMILAR_CLASS_PROB,
 )
 from src.tracking.gating import evaluate_spatiotemporal_gate
-from src.tracking.reid import cosine_similarity
 from src.tracking.isochrone import (
     build_local_friction_window,
     compute_reachability_geojson,
@@ -61,7 +59,6 @@ class DetectionAssociationInput:
     object_class: EntityClass
     sensor_id: Optional[UUID] = None
     confidence: float = 1.0
-    reid_embedding: Optional[List[float]] = None
 
 
 @dataclass
@@ -75,39 +72,21 @@ class ActiveTrackRow:
     estimated_heading_deg: Optional[float]
     estimated_velocity_ms: Optional[float]
     confidence_score: float
-    last_reid_embedding: Optional[List[float]] = None
 
 
-_REID_CLASS_WEIGHT = 0.3
-_REID_APPEARANCE_WEIGHT = 0.7
-
-
-def _class_association_probability(
+def class_association_probability(
     detection_class: EntityClass,
     track_class: EntityClass,
 ) -> float:
+    """Class compatibility prior: 1.0 exact match, SIMILAR_CLASS_PROB for car/truck, 0.0 otherwise."""
     if detection_class == track_class:
         return 1.0
     pair = frozenset({detection_class, track_class})
     if pair in _DISJOINT_CLASS_PAIRS:
         return 0.0
     if pair in _SIMILAR_CLASS_PAIRS:
-        return VISUAL_SIMILAR_CLASS_PROB
+        return SIMILAR_CLASS_PROB
     return 0.0
-
-
-def visual_association_probability(
-    detection_class: EntityClass,
-    track_class: EntityClass,
-    detection_reid: Optional[Sequence[float]] = None,
-    track_reid: Optional[Sequence[float]] = None,
-) -> float:
-    """P_visual(c_k | T_j) with optional hybrid class + Re-ID appearance (spec 07)."""
-    p_class = _class_association_probability(detection_class, track_class)
-    if detection_reid is not None and track_reid is not None:
-        appearance = max(0.0, cosine_similarity(detection_reid, track_reid))
-        return _REID_CLASS_WEIGHT * p_class + _REID_APPEARANCE_WEIGHT * appearance
-    return p_class
 
 
 def spatial_association_probability(
@@ -115,13 +94,13 @@ def spatial_association_probability(
     delta_t_least_cost: float,
     sigma_t: float = SIGMA_T_SECONDS,
 ) -> float:
-    """P_spatial = exp(-(delta_t_obs - delta_t_lc) / sigma_t)."""
+    """Cost-distance arrival likelihood in (0, 1]: exp(-max(0, dt_obs - dt_lc) / sigma_t)."""
     if not math.isfinite(delta_t_least_cost) or delta_t_least_cost < 0:
         return 0.0
     if delta_t_observed <= 0:
         return 0.0
-    exponent = -(delta_t_observed - delta_t_least_cost) / max(sigma_t, 1e-6)
-    return float(math.exp(exponent))
+    excess_t = max(0.0, delta_t_observed - delta_t_least_cost)
+    return float(math.exp(-excess_t / max(sigma_t, 1e-6)))
 
 
 def compute_association_score(
@@ -131,9 +110,7 @@ def compute_association_score(
     grid_center_lon: float,
     grid_center_lat: float,
 ) -> Tuple[float, bool]:
-    """
-    Return (P(z_k | T_j), passed_gating).
-    """
+    """Return (P(class) * P(spatial), passed_gating) bounded in [0.0, 1.0]."""
     gate = evaluate_spatiotemporal_gate(
         track.last_lon,
         track.last_lat,
@@ -146,13 +123,11 @@ def compute_association_score(
     if not gate.reachable:
         return 0.0, False
 
-    p_visual = visual_association_probability(
+    p_class = class_association_probability(
         detection.object_class,
         track.object_class,
-        detection.reid_embedding,
-        track.last_reid_embedding,
     )
-    if p_visual <= 0:
+    if p_class <= 0.0:
         return 0.0, True
 
     side = friction_grid.shape[0]
@@ -181,7 +156,7 @@ def compute_association_score(
         kappa=kappa,
     )
     p_spatial = spatial_association_probability(gate.delta_t_seconds, delta_t_lc)
-    return p_visual * p_spatial, True
+    return p_class * p_spatial, True
 
 
 def _bearing_deg(lon_a: float, lat_a: float, lon_b: float, lat_b: float) -> float:
@@ -217,8 +192,7 @@ class TrackAssociator:
                 ST_Y(last_known_point::geometry) AS lat,
                 estimated_heading_deg,
                 estimated_velocity_ms,
-                confidence_score,
-                last_reid_embedding
+                confidence_score
             FROM entity_tracks
             WHERE current_status = 'ACTIVE'
             """
@@ -237,7 +211,6 @@ class TrackAssociator:
                     estimated_heading_deg=row["estimated_heading_deg"],
                     estimated_velocity_ms=row["estimated_velocity_ms"],
                     confidence_score=float(row["confidence_score"] or 1.0),
-                    last_reid_embedding=_pg_array_to_embedding(row.get("last_reid_embedding")),
                 )
             )
         return rows
@@ -332,13 +305,11 @@ class TrackAssociator:
                 if not gate.reachable:
                     continue
 
-                p_visual = visual_association_probability(
+                p_class = class_association_probability(
                     detection.object_class,
                     track.object_class,
-                    detection.reid_embedding,
-                    track.last_reid_embedding,
                 )
-                if p_visual <= 0:
+                if p_class <= 0.0:
                     continue
 
                 if friction_override is not None:
@@ -428,7 +399,6 @@ class TrackAssociator:
             "heading": heading,
             "velocity": velocity,
             "confidence": min(1.0, max(detection.confidence, association_score)),
-            "last_reid_embedding": detection.reid_embedding,
         }
         if poly_wkt:
             sql = text(
@@ -441,7 +411,6 @@ class TrackAssociator:
                     estimated_heading_deg = :heading,
                     estimated_velocity_ms = :velocity,
                     confidence_score = :confidence,
-                    last_reid_embedding = :last_reid_embedding,
                     history_linestring = CASE
                         WHEN history_linestring IS NULL THEN
                             ST_SetSRID(ST_MakeLine(
@@ -471,7 +440,6 @@ class TrackAssociator:
                     estimated_heading_deg = :heading,
                     estimated_velocity_ms = :velocity,
                     confidence_score = :confidence,
-                    last_reid_embedding = :last_reid_embedding,
                     history_linestring = CASE
                         WHEN history_linestring IS NULL THEN
                             ST_SetSRID(ST_MakeLine(
@@ -503,7 +471,6 @@ class TrackAssociator:
             estimated_velocity_ms=velocity,
             confidence_score=min(1.0, max(detection.confidence, association_score)),
             reachability_geojson=geojson,
-            last_reid_embedding=detection.reid_embedding,
         )
 
     async def _create_track(
@@ -540,7 +507,6 @@ class TrackAssociator:
             "lon": detection.detection_lon,
             "lat": detection.detection_lat,
             "confidence": detection.confidence,
-            "last_reid_embedding": detection.reid_embedding,
         }
         if poly_wkt:
             sql = text(
@@ -549,8 +515,7 @@ class TrackAssociator:
                     id, track_code, object_class, current_status,
                     first_detected_at, last_detected_at, last_sensor_id,
                     last_known_point, estimated_heading_deg, estimated_velocity_ms,
-                    history_linestring, reachability_polygon, confidence_score,
-                    last_reid_embedding
+                    history_linestring, reachability_polygon, confidence_score
                 ) VALUES (
                     :id, :track_code, :object_class, 'ACTIVE',
                     :first_detected_at, :last_detected_at, :sensor_id,
@@ -558,8 +523,7 @@ class TrackAssociator:
                     NULL, NULL,
                     ST_SetSRID(ST_MakeLine(ST_MakePoint(:lon, :lat), ST_MakePoint(:lon, :lat)), 4326),
                     ST_GeomFromText(:poly_wkt, 4326),
-                    :confidence,
-                    :last_reid_embedding
+                    :confidence
                 )
                 """
             )
@@ -571,15 +535,14 @@ class TrackAssociator:
                     id, track_code, object_class, current_status,
                     first_detected_at, last_detected_at, last_sensor_id,
                     last_known_point, estimated_heading_deg, estimated_velocity_ms,
-                    history_linestring, confidence_score, last_reid_embedding
+                    history_linestring, confidence_score
                 ) VALUES (
                     :id, :track_code, :object_class, 'ACTIVE',
                     :first_detected_at, :last_detected_at, :sensor_id,
                     ST_SetSRID(ST_MakePoint(:lon, :lat), 4326),
                     NULL, NULL,
                     ST_SetSRID(ST_MakeLine(ST_MakePoint(:lon, :lat), ST_MakePoint(:lon, :lat)), 4326),
-                    :confidence,
-                    :last_reid_embedding
+                    :confidence
                 )
                 """
             )
@@ -596,7 +559,6 @@ class TrackAssociator:
             last_known_point=(detection.detection_lon, detection.detection_lat),
             confidence_score=detection.confidence,
             reachability_geojson=geojson,
-            last_reid_embedding=detection.reid_embedding,
         )
 
     async def _reachability_for_point(
@@ -640,12 +602,6 @@ class TrackAssociator:
         )
 
 
-def _pg_array_to_embedding(value: Any) -> Optional[List[float]]:
-    if value is None:
-        return None
-    return [float(x) for x in value]
-
-
 def _geojson_to_wkt(geojson: Dict[str, Any]) -> Optional[str]:
     from shapely.geometry import shape as shapely_shape
     from shapely.ops import unary_union
@@ -660,7 +616,6 @@ def _geojson_to_wkt(geojson: Dict[str, Any]) -> Optional[str]:
         geom = unary_union(geom)
     if geom.geom_type != "Polygon":
         geom = geom.convex_hull
-    gtype = "Polygon"
     coords = [[[float(x), float(y)] for x, y in geom.exterior.coords]]
     if not coords:
         return None

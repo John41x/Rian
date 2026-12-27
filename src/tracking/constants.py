@@ -1,4 +1,4 @@
-"""Kinematic tracking parameters from specs/00 and specs/03."""
+"""Kinematic tracking parameters."""
 
 from src.common.schemas import EntityClass
 
@@ -17,5 +17,5 @@ CLASS_HEADING_KAPPA: dict[EntityClass, float] = {
     EntityClass.DOG: 1.0,
 }
 
-# Low cross-probability for similar vehicle classes (spec §3.2).
-VISUAL_SIMILAR_CLASS_PROB: float = 0.15
+# Cross-association prior between similar vehicle classes (car <-> truck).
+SIMILAR_CLASS_PROB: float = 0.15
