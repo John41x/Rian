@@ -690,10 +690,34 @@
       return headers;
     }
 
-    function snapshotImageUrl(snapshotId) {
-      const token = getAccessToken();
-      const qs = token ? `?token=${encodeURIComponent(token)}` : '';
-      return `${API_BASE}/api/v1/snapshots/${snapshotId}/image${qs}`;
+    const _snapshotBlobUrls = new Map();
+
+    async function fetchSnapshotBlobUrl(snapshotId) {
+      if (_snapshotBlobUrls.has(snapshotId)) {
+        return _snapshotBlobUrls.get(snapshotId);
+      }
+      const res = await apiFetch(`${API_BASE}/api/v1/snapshots/${snapshotId}/image`);
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      _snapshotBlobUrls.set(snapshotId, objUrl);
+      return objUrl;
+    }
+
+    async function hydrateSnapshotImages(root = document) {
+      const imgs = root.querySelectorAll('img[data-snapshot-id]');
+      for (const img of imgs) {
+        const sid = img.getAttribute('data-snapshot-id');
+        if (!sid || img.dataset.loaded === '1') continue;
+        img.dataset.loaded = '1';
+        const objUrl = await fetchSnapshotBlobUrl(sid);
+        if (objUrl) img.src = objUrl;
+      }
+    }
+
+    async function openSnapshotInNewTab(snapshotId) {
+      const objUrl = await fetchSnapshotBlobUrl(snapshotId);
+      if (objUrl) window.open(objUrl, '_blank', 'noopener');
     }
 
     let copEventSource = null;
@@ -705,12 +729,23 @@
       }
     }
 
-    function connectCopStream() {
+    async function fetchScopedStreamToken() {
+      const res = await apiFetch(`${API_BASE}/api/v1/auth/scoped-token`, {
+        method: 'POST',
+        body: JSON.stringify({ scope: 'stream' })
+      });
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => null);
+      return data && data.token ? data.token : null;
+    }
+
+    async function connectCopStream() {
       closeCopStream();
-      const token = getAccessToken();
-      if (!token) return;
+      if (!getAccessToken()) return;
+      const streamToken = await fetchScopedStreamToken();
+      if (!streamToken || !getAccessToken()) return;
       copEventSource = new EventSource(
-        `${API_BASE}/api/v1/cop/stream?token=${encodeURIComponent(token)}`
+        `${API_BASE}/api/v1/cop/stream?token=${encodeURIComponent(streamToken)}`
       );
       copEventSource.addEventListener('cop_state', e => {
         renderState(JSON.parse(e.data));
@@ -841,6 +876,10 @@
       localStorage.removeItem(AUTH_TOKEN_KEY);
       localStorage.removeItem(AUTH_USER_KEY);
       localStorage.removeItem(AUTH_GUEST_KEY);
+      for (const objUrl of _snapshotBlobUrls.values()) {
+        URL.revokeObjectURL(objUrl);
+      }
+      _snapshotBlobUrls.clear();
       closeCopStream();
       refreshAuthUI();
       showLoginModal();
@@ -1754,9 +1793,9 @@
         const badge = classBadgeColor(ev.object_class);
         const thumb = ev.snapshot_id
           ? `<div class="flex items-start gap-2 mt-1">
-              <a href="${snapshotImageUrl(ev.snapshot_id)}" target="_blank" rel="noopener" class="flex-1 min-w-0">
-                <img src="${snapshotImageUrl(ev.snapshot_id)}" alt="snapshot" class="w-full max-h-20 object-cover rounded border border-slate-700" />
-              </a>
+              <button type="button" onclick="openSnapshotInNewTab('${ev.snapshot_id}')" class="flex-1 min-w-0 block">
+                <img data-snapshot-id="${ev.snapshot_id}" alt="snapshot" class="w-full max-h-20 object-cover rounded border border-slate-700 bg-slate-900" />
+              </button>
               <button type="button" onclick="openEventVision('${ev.snapshot_id}')" class="shrink-0 text-[9px] mono px-1.5 py-1 rounded border border-indigo-700/50 bg-indigo-950 text-indigo-200 hover:bg-indigo-900 whitespace-nowrap">AI Vision</button>
             </div>`
           : (ev.raw_image_path ? `<div class="text-[9px] mono text-slate-500 mt-0.5 truncate">${ev.raw_image_path}</div>` : '');
@@ -1815,6 +1854,7 @@
           <div class="space-y-2 max-h-48 overflow-y-auto">${eventsHtml}</div>
         </div>
       `;
+      hydrateSnapshotImages(document.getElementById('camera-modal-body'));
     }
 
     async function fetchCameraEvents(cameraId) {
@@ -1924,7 +1964,9 @@
         `${data.camera_name || 'Camera'} · ${ts} · ${Math.round((data.confidence || 0) * 100)}%`;
       const img = document.getElementById('entity-snapshot-img');
       img.onload = () => drawSnapshotBoundingBoxes();
-      img.src = `${snapshotImageUrl(data.snapshot_id)}${getAccessToken() ? '&' : '?'}t=${Date.now()}`;
+      fetchSnapshotBlobUrl(data.snapshot_id).then(objUrl => {
+        if (objUrl) img.src = objUrl;
+      });
       document.getElementById('entity-vlm-report').classList.add('hidden');
     }
 

@@ -1,3 +1,4 @@
+import warnings
 from typing import Optional
 
 from pydantic import model_validator
@@ -63,8 +64,14 @@ class Settings(BaseSettings):
     )
 
     @model_validator(mode="after")
-    def _validate_production_secrets(self) -> "Settings":
+    def _validate_jwt_and_secrets(self) -> "Settings":
         if self.ENVIRONMENT.strip().lower() != "production":
+            if not self.JWT_SECRET_KEY or len(self.JWT_SECRET_KEY) < _MIN_PROD_JWT_SECRET_LEN:
+                warnings.warn(
+                    "JWT_SECRET_KEY is shorter than 32 bytes; use a longer secret outside local tests",
+                    UserWarning,
+                    stacklevel=2,
+                )
             return self
         if (
             not self.JWT_SECRET_KEY

@@ -1,4 +1,4 @@
-"""Unit and integration tests for auth helpers (spec 10)."""
+"""Unit and integration tests for auth helpers."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from uuid import uuid4
 import jwt
 import psycopg
 import pytest
-from sqlalchemy import text
 
 from src.common.auth import (
     UserCreateRequest,
@@ -50,7 +49,18 @@ def test_jwt_rejects_expired_token():
 def test_jwt_rejects_invalid_signature():
     token = create_access_token("user@rian.internal")
     with pytest.raises(jwt.PyJWTError):
-        jwt.decode(token, "not-the-real-secret", algorithms=["HS256"])
+        jwt.decode(token, "not-the-real-secret-0123456789abcdef", algorithms=["HS256"])
+
+
+def test_dev_jwt_secret_length_warning():
+    from src.common.config import Settings
+
+    with pytest.warns(UserWarning, match="shorter than 32 bytes"):
+        Settings(
+            _env_file=None,
+            ENVIRONMENT="development",
+            JWT_SECRET_KEY="short-dev-key",
+        )
 
 
 def _db_available() -> bool:

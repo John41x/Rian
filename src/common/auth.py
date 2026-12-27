@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Annotated, Any, List, Optional
+from typing import Annotated, Any, Callable, List, Optional
 from uuid import UUID
 
 import bcrypt
@@ -84,6 +84,9 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return False
 
 
+SCOPED_TOKEN_TTL_SECONDS = 120
+
+
 def create_access_token(
     subject: str,
     *,
@@ -98,6 +101,27 @@ def create_access_token(
     payload: dict[str, Any] = {"sub": subject, "exp": expire, "type": "access"}
     if extra_claims:
         payload.update(extra_claims)
+    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm="HS256")
+
+
+def create_scoped_token(
+    subject: str,
+    scope: str,
+    *,
+    expires_delta: Optional[timedelta] = None,
+) -> str:
+    """Create a short-lived read-only token bound to a single scope (stream | media)."""
+    expire = datetime.now(timezone.utc) + (
+        expires_delta
+        if expires_delta is not None
+        else timedelta(seconds=SCOPED_TOKEN_TTL_SECONDS)
+    )
+    payload: dict[str, Any] = {
+        "sub": subject,
+        "exp": expire,
+        "type": "scoped",
+        "scope": scope,
+    }
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm="HS256")
 
 
@@ -275,11 +299,9 @@ async def delete_user(session: AsyncSession, user_id: UUID) -> bool:
     return deleted is not None
 
 
-async def get_current_user(
-    token: Annotated[str, Depends(oauth2_scheme)],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
+async def _load_active_user_from_payload(
+    session: AsyncSession, payload: dict[str, Any]
 ) -> User:
-    payload = decode_access_token(token)
     subject = payload.get("sub")
     if not subject:
         raise HTTPException(
@@ -297,24 +319,57 @@ async def get_current_user(
     return user
 
 
-async def get_current_user_or_query_token(
-    request: Request,
+async def get_current_user(
+    token: Annotated[str, Depends(oauth2_scheme)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> User:
-    """Authenticate via Authorization Bearer header or ?token= for SSE/img requests."""
-    auth_header = request.headers.get("authorization", "")
-    token = ""
-    if auth_header.lower().startswith("bearer "):
-        token = auth_header[7:].strip()
-    if not token:
-        token = request.query_params.get("token", "").strip()
-    if not token:
+    payload = decode_access_token(token)
+    if payload.get("type") != "access":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
+            detail="Access token required",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return await get_current_user(token=token, session=session)
+    return await _load_active_user_from_payload(session, payload)
+
+
+def require_scoped_token_or_bearer(required_scope: str) -> Callable:
+    """Authenticate via Authorization Bearer access JWT or scoped ?token= query param.
+
+    Full-lived access JWTs are intentionally rejected in query strings.
+    """
+
+    async def _dependency(
+        request: Request,
+        session: Annotated[AsyncSession, Depends(get_db_session)],
+    ) -> User:
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            bearer = auth_header[7:].strip()
+            if bearer:
+                return await get_current_user(token=bearer, session=session)
+
+        query_token = request.query_params.get("token", "").strip()
+        if not query_token:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Not authenticated",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        payload = decode_access_token(query_token)
+        if payload.get("type") != "scoped" or payload.get("scope") != required_scope:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Scoped '{required_scope}' token required for query auth",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return await _load_active_user_from_payload(session, payload)
+
+    return _dependency
+
+
+require_stream_user = require_scoped_token_or_bearer("stream")
+require_media_user = require_scoped_token_or_bearer("media")
 
 
 def require_role(*roles: UserRole):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
@@ -10,7 +10,12 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 
-from src.common.auth import UserRole, create_access_token
+from src.common.auth import (
+    SCOPED_TOKEN_TTL_SECONDS,
+    UserRole,
+    create_access_token,
+    create_scoped_token,
+)
 from src.common.config import DEFAULT_ADMIN_PASSWORD, DEFAULT_JWT_SECRET_KEY, Settings
 from src.common.database import get_db_session
 from src.web.app import CopState, create_app
@@ -155,10 +160,28 @@ async def test_operator_forbidden_on_admin_routes(method, path, payload):
 
 
 @pytest.mark.asyncio
-async def test_authenticated_query_token_accepted_on_sse():
+async def test_scoped_tokens_enforced_for_sse_and_media():
+    from src.ingestion.vlm_inspector import BoundingBoxOverlay, get_vlm_inspector
+
     app = create_app()
     user = make_test_user(UserRole.RESPONDER)
-    token = create_access_token(user.email)
+    access_token = create_access_token(user.email)
+    stream_token = create_scoped_token(user.email, "stream")
+    media_token = create_scoped_token(user.email, "media")
+    expired_stream = create_scoped_token(
+        user.email, "stream", expires_delta=timedelta(seconds=-10)
+    )
+
+    inspector = get_vlm_inspector()
+    record = inspector.record_snapshot(
+        sensor_id=uuid4(),
+        camera_name="Scoped Cam",
+        entity_class="cow",
+        confidence=0.9,
+        bounding_boxes=[
+            BoundingBoxOverlay(label="cow", confidence=0.9, ymin=0.1, xmin=0.1, ymax=0.5, xmax=0.5)
+        ],
+    )
 
     async def _fake_session():
         yield AsyncMock()
@@ -178,15 +201,50 @@ async def test_authenticated_query_token_accepted_on_sse():
         ):
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://test") as client:
-                missing = await client.get("/api/v1/cop/stream?max_events=1")
-                assert missing.status_code == 401
+                # Mint endpoint rejects unauth and accepts Bearer access JWT
+                mint_unauth = await client.post("/api/v1/auth/scoped-token", json={"scope": "stream"})
+                assert mint_unauth.status_code == 401
+                mint_ok = await client.post(
+                    "/api/v1/auth/scoped-token",
+                    headers={"Authorization": f"Bearer {access_token}"},
+                    json={"scope": "stream"},
+                )
+                assert mint_ok.status_code == 200
+                assert mint_ok.json()["scope"] == "stream"
+                assert mint_ok.json()["expires_in"] == SCOPED_TOKEN_TTL_SECONDS
 
+                # Scoped token cannot be escalated as a Bearer access token
+                escalate = await client.get(
+                    "/api/v1/cop/state",
+                    headers={"Authorization": f"Bearer {stream_token}"},
+                )
+                assert escalate.status_code == 401
+
+                # Full access JWT rejected in query string
+                full_in_qs = await client.get(f"/api/v1/cop/stream?max_events=1&token={access_token}")
+                assert full_in_qs.status_code == 401
+
+                # Wrong scope & expired scoped token rejected
+                wrong_scope_sse = await client.get(f"/api/v1/cop/stream?max_events=1&token={media_token}")
+                assert wrong_scope_sse.status_code == 401
+                expired_sse = await client.get(f"/api/v1/cop/stream?max_events=1&token={expired_stream}")
+                assert expired_sse.status_code == 401
+
+                # Valid scoped stream token succeeds
                 async with client.stream(
-                    "GET", f"/api/v1/cop/stream?max_events=1&token={token}"
+                    "GET", f"/api/v1/cop/stream?max_events=1&token={stream_token}"
                 ) as ok:
                     assert ok.status_code == 200
                     body = await ok.aread()
                     assert b"event: cop_state" in body
+
+                # Media endpoint rejects access JWT and stream token in query string, accepts media token
+                img_path = f"/api/v1/snapshots/{record.snapshot_id}/image"
+                assert (await client.get(f"{img_path}?token={access_token}")).status_code == 401
+                assert (await client.get(f"{img_path}?token={stream_token}")).status_code == 401
+                ok_img = await client.get(f"{img_path}?token={media_token}")
+                assert ok_img.status_code == 200
+                assert ok_img.headers["content-type"].startswith("image/jpeg")
     finally:
         app.dependency_overrides.clear()
 

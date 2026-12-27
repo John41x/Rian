@@ -13,7 +13,7 @@ from src.common.auth import (
     User,
     UserRole,
     get_current_user,
-    get_current_user_or_query_token,
+    require_media_user,
     require_role,
 )
 from src.ingestion.vlm_inspector import (
@@ -45,7 +45,7 @@ async def list_camera_snapshots(
 @router.get("/api/v1/snapshots/{snapshot_id}/image")
 async def get_snapshot_image(
     snapshot_id: UUID,
-    _: User = Depends(get_current_user_or_query_token),
+    _: User = Depends(require_media_user),
 ) -> Response:
     inspector = get_vlm_inspector()
     if inspector.get_snapshot(snapshot_id) is None:

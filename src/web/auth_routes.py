@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated, List
+from typing import Annotated, List, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.common.auth import (
+    SCOPED_TOKEN_TTL_SECONDS,
     LoginRequest,
     TokenResponse,
     User,
@@ -16,6 +18,7 @@ from src.common.auth import (
     UserRole,
     authenticate_user,
     create_access_token,
+    create_scoped_token,
     create_user,
     delete_user,
     get_current_user,
@@ -44,11 +47,35 @@ async def login(
     return TokenResponse(access_token=token, user=user)
 
 
+class ScopedTokenRequest(BaseModel):
+    scope: Literal["stream", "media"]
+
+
+class ScopedTokenResponse(BaseModel):
+    token: str
+    scope: str
+    expires_in: int
+
+
 @router.get("/api/v1/auth/me", response_model=User)
 async def read_current_user(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> User:
     return current_user
+
+
+@router.post("/api/v1/auth/scoped-token", response_model=ScopedTokenResponse)
+async def mint_scoped_token(
+    body: ScopedTokenRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> ScopedTokenResponse:
+    """Issue a short-lived read-only query token for SSE streams or snapshot media."""
+    token = create_scoped_token(current_user.email, body.scope)
+    return ScopedTokenResponse(
+        token=token,
+        scope=body.scope,
+        expires_in=SCOPED_TOKEN_TTL_SECONDS,
+    )
 
 
 @router.get("/api/v1/admin/users", response_model=List[User])
