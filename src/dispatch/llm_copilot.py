@@ -1,10 +1,4 @@
-"""
-Tactical LLM Copilot & SITREP Generator for the Rian Spatial State Engine.
-
-Translates real-time spatial state (HMM kinematic tracks, Eikonal isochrones,
-and Dijkstra intercept geometry) into military-grade situation reports (SITREPs)
-and answers natural language operator queries.
-"""
+"""LLM-assisted operations summary and query copilot."""
 
 from __future__ import annotations
 
@@ -725,17 +719,17 @@ class TacticalCopilot:
             return TacticalSitrepReport(
                 timestamp_utc=now_str,
                 defcon_level=5,
-                threat_status="GREEN // SECURE",
-                headline="Perimeter Secure — No Active Incursions Detected",
-                primary_objective="Maintain routine perimeter surveillance posture",
+                threat_status="CLEAR",
+                headline="No Active Alerts",
+                primary_objective="Continue routine perimeter monitoring",
                 tactical_margin_minutes=0.0,
                 target_summary=(
-                    f"All {active_cams}/{len(sensors)} sensor nodes operational. "
-                    f"Zero kinematic tracks across {len(chokepoints)} chokepoints."
+                    f"{active_cams}/{len(sensors)} cameras online. "
+                    f"No active tracks across {len(chokepoints)} gates."
                 ),
                 recommended_actions=[
-                    "Maintain routine sensor heartbeat polling.",
-                    "Patrol units remain on standard perimeter watch.",
+                    "Continue regular camera heartbeat checks.",
+                    "No dispatch action required.",
                 ],
                 fenced_evidence=fenced,
                 engine_provider=provider,
@@ -796,10 +790,10 @@ class TacticalCopilot:
         directives: List[Dict[str, Any]],
     ) -> tuple[int, str]:
         if not tracks:
-            return 5, "GREEN // SECURE"
+            return 5, "CLEAR"
         if directives:
-            return 2, "RED // ACTIVE BREACH"
-        return 3, "AMBER // UNVERIFIED TARGET"
+            return 2, "ALERT"
+        return 3, "ADVISORY"
 
     def _legacy_dict_to_report(
         self,

@@ -106,8 +106,8 @@ def test_header_and_clock_sit_on_one_line_across_aspect_ratios(driver, width, he
     # 1. Header height is strictly bounded (never wraps to 2 rows)
     assert h_rect["height"] <= 56, f"{label}: Header wrapped vertically, height={h_rect['height']}"
 
-    # 2. Title badge sits cleanly inside header
-    title_badge = header.find_element(By.XPATH, './/span[contains(text(), "[ RIAN ]")]')
+    # 2. Brand mark sits cleanly inside header
+    title_badge = header.find_element(By.ID, "brand-mark")
     tb_rect = title_badge.rect
     assert tb_rect["y"] >= 0, f"{label}: Title has negative y={tb_rect['y']}"
     assert tb_rect["y"] + tb_rect["height"] <= h_rect["y"] + h_rect["height"] + 2

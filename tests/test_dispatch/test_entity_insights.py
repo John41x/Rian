@@ -1,4 +1,4 @@
-"""Entity-targeted LLM diagnostics (spec 15)."""
+"""Entity-targeted LLM diagnostic tests."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from src.common.domains import (
-    NORTH_PASTURE_TEST_LAT,
     NORTH_PASTURE_TEST_LON,
     get_domain_profile,
 )

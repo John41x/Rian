@@ -2,36 +2,30 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="utf-8" />
-  <title>Rian COP // Autonomous Spatial State Engine</title>
+  <title>Rian — Operations Map</title>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Inter:wght@400;500;600;700&display=swap');
-    body, html { font-family: 'Inter', sans-serif; height: 100%; margin: 0; background: #030712; color: #f3f4f6; overflow: hidden; }
-    .mono { font-family: 'JetBrains Mono', monospace; }
-    #map { height: 100%; width: 100%; z-index: 1; }
-    .glass-panel { background: rgba(10, 15, 30, 0.90); backdrop-filter: blur(14px); border: 1px solid rgba(56, 189, 248, 0.22); }
-    .pulse-target { animation: pulseRing 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite; }
-    @keyframes pulseRing {
-      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
-      70% { transform: scale(1.05); box-shadow: 0 0 0 14px rgba(239, 68, 68, 0); }
-      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
-    }
-    .leaflet-popup-content-wrapper { background: rgba(15, 23, 42, 0.95) !important; color: #f8fafc !important; border: 1px solid #38bdf8; border-radius: 8px; font-family: 'JetBrains Mono', monospace; font-size: 12px; }
-    .leaflet-popup-tip { background: #0f172a !important; }
-    .dark-tiles { filter: brightness(0.65) invert(1) contrast(2.8) hue-rotate(200deg) saturate(0.35) brightness(0.75); }
-    ::-webkit-scrollbar { width: 5px; height: 5px; }
-    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.6); }
-    ::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.3); border-radius: 4px; }
-    .modal-overlay { background: rgba(3, 7, 18, 0.82); backdrop-filter: blur(8px); }
-    .admin-glass { background: rgba(8, 12, 28, 0.92); backdrop-filter: blur(18px); border: 1px solid rgba(56, 189, 248, 0.28); }
-    .admin-tab-btn.active { background: rgba(8, 145, 178, 0.35); color: #67e8f9; border-color: rgba(34, 211, 238, 0.45); }
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+    body, html { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; height: 100%; margin: 0; background: #0c1015; color: #e5e7eb; overflow: hidden; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+    #map { height: 100%; width: 100%; z-index: 1; background: #10151c; }
+    .glass-panel { background: rgba(16, 21, 28, 0.94); border: 1px solid #26303d; }
+    .leaflet-popup-content-wrapper { background: #141a22 !important; color: #f3f4f6 !important; border: 1px solid #334155; border-radius: 6px; font-family: 'Inter', sans-serif; font-size: 12px; }
+    .leaflet-popup-tip { background: #141a22 !important; }
+    .dark-tiles { filter: brightness(0.7) invert(1) contrast(2.2) hue-rotate(195deg) saturate(0.25) brightness(0.8); }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f141b; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    .modal-overlay { background: rgba(8, 11, 15, 0.78); }
+    .admin-glass { background: #12171f; border: 1px solid #293444; }
+    .admin-tab-btn.active { background: #1e293b; color: #f1f5f9; border-color: #60a5fa; }
     #login-modal.open, #admin-modal.open, #rollcall-modal.open { display: flex; }
     #login-modal, #admin-modal, #rollcall-modal { display: none; }
-    .rollcall-status-verified { background: rgba(6, 78, 59, 0.55); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.45); }
-    .rollcall-status-overdue { background: rgba(120, 53, 15, 0.55); color: #fcd34d; border: 1px solid rgba(251, 191, 36, 0.45); }
-    .rollcall-status-missing { background: rgba(127, 29, 29, 0.6); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.5); }
+    .rollcall-status-verified { background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35); }
+    .rollcall-status-overdue { background: rgba(245, 158, 11, 0.14); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.35); }
+    .rollcall-status-missing { background: rgba(239, 68, 68, 0.14); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
     .compass-arrow { display: inline-block; transition: transform 0.12s ease-out; transform-origin: center center; }
     .map-pick-cursor { cursor: crosshair !important; }
     .map-draw-zone-cursor { cursor: crosshair !important; }
@@ -39,117 +33,103 @@
     #draw-zone-card.open { display: block; }
     .blinking-entity-dot {
       width: 14px; height: 14px; border-radius: 50%;
-      background: radial-gradient(circle, #fecaca 0%, #ef4444 55%, #991b1b 100%);
-      border: 2px solid #fca5a5;
-      box-shadow: 0 0 8px rgba(239, 68, 68, 0.85);
-      animation: entityPulse 1.2s ease-in-out infinite;
+      background: #ef4444;
+      border: 2px solid #fee2e2;
       display: flex; align-items: center; justify-content: center;
-      font-size: 10px; line-height: 1;
-    }
-    @keyframes entityPulse {
-      0%, 100% { transform: scale(0.92); opacity: 1; }
-      50% { transform: scale(1.15); opacity: 0.82; }
+      font-size: 9px; line-height: 1;
     }
     .uncertainty-halo-svg {
-      animation: haloBreath 2.4s ease-in-out infinite;
+      opacity: 0.65;
       pointer-events: none;
     }
     #predator-alert-banner {
-      background: linear-gradient(90deg, rgba(127,29,29,0.95), rgba(153,27,27,0.92));
-      border: 1px solid rgba(248,113,113,0.6);
-      box-shadow: 0 8px 32px rgba(220,38,38,0.35);
-      animation: predatorPulse 2s ease-in-out infinite;
-    }
-    @keyframes predatorPulse {
-      0%, 100% { box-shadow: 0 0 12px rgba(248,113,113,0.45); }
-      50% { box-shadow: 0 0 22px rgba(248,113,113,0.75); }
+      background: #451214;
+      border: 1px solid #b91c1c;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
     }
     .predator-threat-line path {
       stroke: #dc2626 !important;
-      stroke-width: 3 !important;
-      stroke-dasharray: 8 10 !important;
-      filter: drop-shadow(0 0 6px rgba(220,38,38,0.85));
-    }
-    @keyframes haloBreath {
-      0%, 100% { opacity: 0.55; }
-      50% { opacity: 0.9; }
+      stroke-width: 2.5 !important;
+      stroke-dasharray: 6 8 !important;
     }
     .entity-marker-wrap { position: relative; width: 28px; height: 28px; }
     .entity-rich-tooltip {
-      background: rgba(15, 23, 42, 0.96); border: 1px solid #38bdf8;
-      color: #e2e8f0; padding: 8px 10px; border-radius: 8px;
-      font-family: 'JetBrains Mono', monospace; font-size: 10px;
-      line-height: 1.45; max-width: 260px; box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+      background: #141a22; border: 1px solid #334155;
+      color: #e5e7eb; padding: 8px 10px; border-radius: 6px;
+      font-family: 'Inter', sans-serif; font-size: 11px;
+      line-height: 1.45; max-width: 260px; box-shadow: 0 6px 18px rgba(0,0,0,0.45);
     }
-    .entity-rich-tooltip .tt-title { color: #67e8f9; font-weight: 700; margin-bottom: 4px; }
+    .entity-rich-tooltip .tt-title { color: #f8fafc; font-weight: 600; margin-bottom: 4px; }
     #entity-modal.open { display: flex; }
     #entity-modal { display: none; }
     #camera-modal.open { display: flex; }
     #camera-modal { display: none; }
     .zone-label-icon {
       background: transparent; border: none;
-      font-family: 'JetBrains Mono', monospace; font-size: 9px;
-      color: #e2e8f0; text-shadow: 0 1px 3px #000;
+      font-family: 'Inter', sans-serif; font-size: 10px; font-weight: 500;
+      color: #e5e7eb; text-shadow: 0 1px 2px #000;
       white-space: nowrap; text-align: center;
     }
   </style>
 </head>
 <body class="flex flex-col h-screen select-none">
 
-  <!-- TACTICAL SIGN-IN OVERLAY -->
+  <div id="app-toast" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 z-[120] max-w-md px-3.5 py-2 rounded-md border text-xs font-medium shadow-lg"></div>
+
+  <!-- SIGN-IN MODAL -->
   <div id="login-modal" class="open fixed inset-0 z-[100] modal-overlay items-center justify-center p-4">
-    <div class="w-full max-w-md admin-glass rounded-2xl shadow-2xl p-6 border border-cyan-800/50">
-      <div class="text-center mb-6">
-        <span class="mono font-bold text-xl tracking-wider text-cyan-400">[ RIAN ]</span>
-        <p class="text-xs text-slate-400 mt-2 mono">TACTICAL OPERATOR AUTHENTICATION</p>
+    <div class="w-full max-w-sm admin-glass rounded-xl shadow-2xl p-6">
+      <div class="mb-5">
+        <span class="font-semibold text-lg text-slate-100">Rian</span>
+        <p class="text-xs text-slate-400 mt-1">Sign in to access live tracks, cameras, and controls.</p>
       </div>
       <form id="login-form" class="space-y-4" onsubmit="submitLogin(event)">
         <div>
-          <label class="text-[10px] mono text-slate-400 uppercase">Email</label>
+          <label class="text-xs text-slate-300 font-medium">Email</label>
           <input id="login-email" type="email" required autocomplete="username"
-                 class="mt-1 w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:border-cyan-500 outline-none mono" />
+                 class="mt-1 w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-sm text-slate-100 focus:border-blue-500 outline-none" />
         </div>
         <div>
-          <label class="text-[10px] mono text-slate-400 uppercase">Password</label>
+          <label class="text-xs text-slate-300 font-medium">Password</label>
           <input id="login-password" type="password" required autocomplete="current-password"
-                 class="mt-1 w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:border-cyan-500 outline-none mono" />
+                 class="mt-1 w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-2 text-sm text-slate-100 focus:border-blue-500 outline-none" />
         </div>
-        <p id="login-error" class="hidden text-xs mono text-red-400"></p>
+        <p id="login-error" class="hidden text-xs text-red-400"></p>
         <button type="submit" id="login-submit-btn"
-                class="w-full py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-sm mono transition-colors">
-          Authenticate
+                class="w-full py-2 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-medium text-sm transition-colors">
+          Sign in
         </button>
       </form>
-      <div class="flex flex-col gap-2 mt-4">
+      <div class="flex flex-col gap-2 mt-3">
         <button type="button" onclick="continueAsGuest()"
-                class="w-full py-1.5 text-[11px] mono text-slate-400 hover:text-slate-200">
+                class="w-full py-1.5 text-xs text-slate-400 hover:text-slate-200">
           View map without signing in
         </button>
       </div>
     </div>
   </div>
 
-  <!-- ADMIN & FLEET MODAL -->
+  <!-- ADMIN MODAL -->
   <div id="admin-modal" class="fixed inset-0 z-[90] modal-overlay items-center justify-center p-3 md:p-6">
-    <div class="admin-glass rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
-      <div class="flex items-center justify-between px-4 py-3 border-b border-cyan-900/50">
-        <span class="mono text-sm font-bold text-cyan-300 tracking-wider">🛡 ADMIN &amp; FLEET COMMAND</span>
-        <button type="button" onclick="closeAdminModal()" class="text-slate-400 hover:text-white text-lg px-2">✕</button>
+    <div class="admin-glass rounded-xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800">
+        <span class="text-sm font-semibold text-slate-100">Administration</span>
+        <button type="button" onclick="closeAdminModal()" class="text-slate-400 hover:text-white text-lg px-2" aria-label="Close">✕</button>
       </div>
-      <div class="flex border-b border-slate-800 text-[11px] mono">
+      <div class="flex border-b border-slate-800 text-xs">
         <button type="button" data-admin-tab="cameras" onclick="switchAdminTab('cameras')"
-                class="admin-tab-btn active flex-1 py-2.5 border-b-2 border-transparent text-slate-400 hover:text-cyan-200">Camera Provisioning</button>
+                class="admin-tab-btn active flex-1 py-2.5 border-b-2 border-transparent text-slate-400 hover:text-slate-100">Cameras</button>
         <button type="button" data-admin-tab="users" onclick="switchAdminTab('users')"
-                class="admin-tab-btn flex-1 py-2.5 border-b-2 border-transparent text-slate-400 hover:text-cyan-200">User Accounts (RBAC)</button>
+                class="admin-tab-btn flex-1 py-2.5 border-b-2 border-transparent text-slate-400 hover:text-slate-100">Users &amp; Roles</button>
         <button type="button" data-admin-tab="sla" onclick="switchAdminTab('sla')"
-                class="admin-tab-btn flex-1 py-2.5 border-b-2 border-transparent text-slate-400 hover:text-cyan-200">SLA &amp; Benchmarking</button>
+                class="admin-tab-btn flex-1 py-2.5 border-b-2 border-transparent text-slate-400 hover:text-slate-100">Latency Metrics</button>
       </div>
       <div class="flex-1 overflow-y-auto p-4">
         <!-- Tab: Cameras -->
         <div id="admin-tab-cameras" class="admin-tab-panel space-y-4">
           <div class="flex items-center justify-between">
-            <h3 class="mono text-xs font-bold text-slate-300">REGISTERED CAMERA FLEET</h3>
-            <button type="button" onclick="loadAdminCameras()" class="text-[10px] mono px-2 py-1 rounded border border-cyan-800 text-cyan-400 hover:bg-cyan-950">↻ Refresh</button>
+            <h3 class="text-xs font-semibold text-slate-200 uppercase tracking-wide">Registered Cameras</h3>
+            <button type="button" onclick="loadAdminCameras()" class="text-xs px-2.5 py-1 rounded border border-slate-700 text-slate-300 hover:bg-slate-800">Refresh</button>
           </div>
           <div id="admin-cameras-error" class="hidden text-xs mono text-red-400"></div>
           <div class="overflow-x-auto rounded-lg border border-slate-800">
@@ -343,214 +323,203 @@
     </div>
   </div>
 
-  <!-- TOP HUD BAR -->
-  <header class="h-14 bg-slate-950/95 border-b border-cyan-900/40 px-3 lg:px-4 flex items-center justify-between z-50 whitespace-nowrap overflow-x-auto overflow-y-hidden gap-2 lg:gap-3 flex-nowrap">
+  <!-- TOP BAR -->
+  <header class="h-12 bg-[#10151c] border-b border-slate-800 px-3 lg:px-4 flex items-center justify-between z-50 whitespace-nowrap overflow-x-auto overflow-y-hidden gap-2 lg:gap-3 flex-nowrap">
     <div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap flex-nowrap">
       <div class="flex items-center gap-2 shrink-0 whitespace-nowrap flex-nowrap">
-        <span class="mono font-bold text-base md:text-lg tracking-wider text-cyan-400 bg-cyan-950/60 border border-cyan-500/40 px-2.5 py-0.5 rounded shadow-sm whitespace-nowrap shrink-0">[ RIAN ]</span>
-        <span id="header-app-title" class="text-xs font-semibold text-slate-300 tracking-wider whitespace-nowrap hidden sm:inline shrink-0">Rian Ranch Operations</span>
-        <span class="text-[10px] mono text-cyan-500/70 border-l border-cyan-800/40 pl-2 whitespace-nowrap hidden 2xl:inline shrink-0">v1.0.0 // TACTICAL C2</span>
+        <span id="brand-mark" class="font-semibold text-sm text-slate-100 bg-slate-800/80 border border-slate-700 px-2 py-0.5 rounded whitespace-nowrap shrink-0">Rian</span>
+        <span id="header-app-title" class="text-xs font-medium text-slate-400 whitespace-nowrap hidden sm:inline shrink-0">Rian Ranch Operations</span>
       </div>
-      <div id="live-indicator" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/60 border border-emerald-500/30 text-emerald-400 text-[11px] mono shrink-0 whitespace-nowrap">
-        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-        <span id="conn-status" class="whitespace-nowrap">LIVE SSE STREAM</span>
+      <div id="live-indicator" class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300 text-[11px] shrink-0 whitespace-nowrap">
+        <span id="conn-dot" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+        <span id="conn-status" class="whitespace-nowrap">Signed out</span>
       </div>
     </div>
 
-    <!-- STATS COUNTERS, CONTROLS, CLOCK & ACTIONS (SINGLE LINE GUARANTEED) -->
-    <div class="flex items-center gap-2 lg:gap-2.5 text-xs mono shrink-0 whitespace-nowrap flex-nowrap">
-      <!-- SLEEK UNIFIED TELEMETRY CLUSTER -->
-      <div class="hidden sm:flex items-center gap-2.5 bg-slate-900/80 border border-slate-800 px-2.5 py-1 rounded text-[11px] whitespace-nowrap shrink-0">
-        <span title="Active Intruder Tracks" class="flex items-center gap-1"><span class="text-slate-400">TRK:</span><strong id="kpi-tracks" class="text-red-400 font-bold">0</strong></span>
+    <div class="flex items-center gap-2 text-xs shrink-0 whitespace-nowrap flex-nowrap">
+      <div class="hidden sm:flex items-center gap-2 bg-slate-900 border border-slate-800 px-2.5 py-1 rounded text-[11px] whitespace-nowrap shrink-0">
+        <span title="Active Tracks" class="flex items-center gap-1"><span class="text-slate-400">Tracks</span><strong id="kpi-tracks" class="text-slate-100 font-semibold mono">0</strong></span>
         <span class="text-slate-700">·</span>
-        <span title="Surveillance Sensors" class="flex items-center gap-1"><span class="text-slate-400">CAM:</span><strong id="kpi-sensors" class="text-emerald-400 font-bold">0</strong></span>
+        <span title="Cameras" class="flex items-center gap-1"><span class="text-slate-400">Cameras</span><strong id="kpi-sensors" class="text-slate-100 font-semibold mono">0</strong></span>
         <span class="text-slate-700 hidden md:inline">·</span>
-        <span title="Strategic Chokepoints" class="hidden md:flex items-center gap-1"><span class="text-slate-400">CP:</span><strong id="kpi-chokepoints" class="text-sky-400 font-bold">0</strong></span>
+        <span title="Chokepoints" class="hidden md:flex items-center gap-1"><span class="text-slate-400">Gates</span><strong id="kpi-chokepoints" class="text-slate-100 font-semibold mono">0</strong></span>
         <span class="text-slate-700 hidden lg:inline">·</span>
-        <span title="Tactical Directives" class="hidden lg:flex items-center gap-1"><span class="text-slate-400">DIR:</span><strong id="kpi-directives" class="text-amber-400 font-bold">0</strong></span>
+        <span title="Open Directives" class="hidden lg:flex items-center gap-1"><span class="text-slate-400">Alerts</span><strong id="kpi-directives" class="text-amber-300 font-semibold mono">0</strong></span>
       </div>
 
-      <!-- BASEMAP SWITCHER -->
-      <div class="flex items-center bg-slate-900 border border-slate-700 rounded p-0.5 text-[10px] shrink-0 whitespace-nowrap">
-        <button id="btn-satellite" onclick="switchBasemap('satellite')" class="px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 font-bold border border-cyan-700/50 whitespace-nowrap">🛰 Sat</button>
-        <button id="btn-dark" onclick="switchBasemap('dark')" class="px-2 py-0.5 rounded text-slate-400 hover:text-slate-200 whitespace-nowrap">⬛ Dark</button>
+      <div class="flex items-center bg-slate-900 border border-slate-700 rounded p-0.5 text-[11px] shrink-0 whitespace-nowrap">
+        <button id="btn-satellite" onclick="switchBasemap('satellite')" class="px-2 py-0.5 rounded bg-slate-700 text-slate-100 font-medium whitespace-nowrap">Satellite</button>
+        <button id="btn-dark" onclick="switchBasemap('dark')" class="px-2 py-0.5 rounded text-slate-400 hover:text-slate-200 whitespace-nowrap">Map</button>
       </div>
 
-      <select id="profile-switcher" title="Industry profile" aria-label="Industry profile"
-        class="hidden xl:block text-[10px] mono bg-slate-900 text-cyan-300 border border-slate-700 rounded px-1 py-0.5 shrink-0 whitespace-nowrap max-w-[8.5rem]">
+      <select id="profile-switcher" title="Site profile" aria-label="Site profile"
+        class="hidden xl:block text-[11px] bg-slate-900 text-slate-200 border border-slate-700 rounded px-1.5 py-0.5 shrink-0 whitespace-nowrap max-w-[8.5rem]">
         <option value="ranch_livestock">Ranch &amp; Livestock</option>
         <option value="industrial_terminal">Container Terminal</option>
         <option value="critical_infrastructure">Solar Infrastructure</option>
       </select>
 
-      <span id="user-badge" class="hidden px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-700 text-[10px] mono shrink-0 whitespace-nowrap max-w-[150px] truncate">[ GUEST ]</span>
-      <button type="button" onclick="openRollcallModal()" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-[10px] mono text-emerald-300 border border-emerald-700/50 font-bold shrink-0 whitespace-nowrap">📋 Roll-Call</button>
-      <button type="button" onclick="openAdminModal()" class="px-2 py-1 rounded bg-cyan-950 hover:bg-cyan-900 text-[10px] mono text-cyan-300 border border-cyan-700/50 font-bold shrink-0 whitespace-nowrap">🛡 Admin</button>
-      <button type="button" id="btn-logout" onclick="logout()" class="hidden px-2 py-1 rounded bg-slate-900 hover:bg-red-950 text-[10px] mono text-slate-400 hover:text-red-300 border border-slate-700 shrink-0 whitespace-nowrap">Logout</button>
+      <span id="user-badge" class="hidden px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-700 text-[11px] shrink-0 whitespace-nowrap max-w-[150px] truncate">Guest</span>
+      <button type="button" onclick="openRollcallModal()" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-[11px] text-slate-200 border border-slate-700 font-medium shrink-0 whitespace-nowrap">Roll-Call</button>
+      <button type="button" onclick="openAdminModal()" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-[11px] text-slate-200 border border-slate-700 font-medium shrink-0 whitespace-nowrap">Admin</button>
+      <button type="button" id="btn-logout" onclick="logout()" class="hidden px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-[11px] text-slate-400 hover:text-red-300 border border-slate-700 shrink-0 whitespace-nowrap">Sign out</button>
 
-      <!-- CLOCK (STRICTLY ON ONE SINGLE LINE) -->
-      <div class="flex items-center gap-2 px-2.5 py-1 rounded bg-slate-900/80 border border-slate-800 shrink-0 whitespace-nowrap text-[11px]">
-        <span id="clock-utc" class="font-bold text-cyan-300 whitespace-nowrap">00:00:00 UTC</span>
+      <div class="flex items-center gap-2 px-2 py-1 rounded bg-slate-900 border border-slate-800 shrink-0 whitespace-nowrap text-[11px] mono">
+        <span id="clock-utc" class="text-slate-200 whitespace-nowrap">00:00:00 UTC</span>
         <span class="text-slate-600 whitespace-nowrap">|</span>
         <span id="clock-local" class="text-slate-400 whitespace-nowrap">00:00:00 LOCAL</span>
       </div>
 
-      <button onclick="promptApiUrl()" title="Configure Backend API URL" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-[10px] mono text-cyan-400 border border-cyan-800/50 shrink-0 whitespace-nowrap">⚙ API</button>
+      <button onclick="promptApiUrl()" title="Configure Backend API URL" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-[11px] text-slate-400 hover:text-slate-200 border border-slate-700 shrink-0 whitespace-nowrap">API</button>
     </div>
   </header>
 
   <!-- MAIN VIEWPORT -->
   <div class="relative flex-1 flex overflow-hidden">
 
-    <div id="predator-alert-banner" class="hidden absolute top-2 left-1/2 -translate-x-1/2 z-[55] max-w-[95vw] px-4 py-2 rounded-lg text-xs mono text-red-50 font-semibold flex flex-wrap items-center justify-center gap-2 text-center"></div>
+    <div id="predator-alert-banner" class="hidden absolute top-2 left-1/2 -translate-x-1/2 z-[55] max-w-[95vw] px-4 py-2 rounded-md text-xs text-red-50 font-medium flex flex-wrap items-center justify-center gap-2 text-center"></div>
 
-    <!-- LEFT SIDEBAR: FLEET & PERIMETER -->
-    <aside id="left-sidebar" class="absolute top-3 left-3 bottom-16 w-80 glass-panel rounded-xl shadow-2xl z-40 flex flex-col transition-all duration-300">
-      <div class="p-3 border-b border-cyan-900/40 flex items-center justify-between gap-1">
-        <span id="label-fleet-header" class="mono text-xs font-bold text-cyan-400 tracking-wider shrink min-w-0 truncate">ESTATE SURVEILLANCE FLEET</span>
-        <div class="flex items-center gap-1 shrink-0">
+    <!-- LEFT SIDEBAR -->
+    <aside id="left-sidebar" class="absolute top-3 left-3 bottom-16 w-80 glass-panel rounded-lg shadow-xl z-40 flex flex-col">
+      <div class="p-3 border-b border-slate-800 flex items-center justify-between gap-2">
+        <span id="label-fleet-header" class="text-xs font-semibold text-slate-200 shrink min-w-0 truncate">Cameras</span>
+        <div class="flex items-center gap-1.5 shrink-0">
           <button type="button" id="fleet-active-only" aria-pressed="false"
-            class="text-[10px] mono px-1.5 py-0.5 rounded border border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-700/50 whitespace-nowrap shrink-0">Active Only</button>
-          <span id="fleet-count" class="text-[10px] mono bg-cyan-950 text-cyan-300 px-2 py-0.5 rounded border border-cyan-800/40 whitespace-nowrap shrink-0">6 NODES</span>
+            class="text-[11px] px-1.5 py-0.5 rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 whitespace-nowrap shrink-0">Active Only</button>
+          <span id="fleet-count" class="text-[11px] mono bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded border border-slate-700 whitespace-nowrap shrink-0">0</span>
         </div>
       </div>
       <div id="sensors-list" class="flex-1 overflow-y-auto p-2.5 space-y-2 text-xs max-h-[38%]">
-        <div class="text-slate-500 text-center py-6">Connecting to sensor fabric...</div>
+        <div class="text-slate-500 text-center py-6">Sign in to load cameras.</div>
       </div>
 
-      <div class="p-3 border-t border-cyan-900/40 bg-slate-950/50">
-        <div class="text-[11px] mono font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
-          <span id="label-zones-header">Pastures &amp; Paddocks</span>
-          <span class="text-[10px] text-emerald-400">LIVE HEADCOUNT</span>
+      <div class="p-3 border-t border-slate-800">
+        <div class="text-xs font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
+          <span id="label-zones-header">Zones</span>
+          <span class="text-[10px] text-slate-400">Headcount</span>
         </div>
-        <div id="zones-sidebar-list" class="space-y-1 text-[10px] mono text-slate-300 max-h-28 overflow-y-auto"></div>
+        <div id="zones-sidebar-list" class="space-y-1 text-[11px] text-slate-300 max-h-28 overflow-y-auto"></div>
       </div>
 
-      <div class="p-3 border-t border-cyan-900/40 bg-slate-950/60 rounded-b-xl">
-        <div class="text-[11px] mono font-semibold text-slate-300 mb-1 flex items-center justify-between">
-          <span id="label-chokepoints-header">Gates &amp; Water Troughs</span>
-          <span class="text-[10px] text-sky-400">PERIMETER</span>
+      <div class="p-3 border-t border-slate-800 rounded-b-lg">
+        <div class="text-xs font-semibold text-slate-300 mb-1 flex items-center justify-between">
+          <span id="label-chokepoints-header">Gates &amp; Access</span>
+          <span class="text-[10px] text-slate-400">Perimeter</span>
         </div>
-        <div id="chokepoints-mini" class="grid grid-cols-2 gap-1 text-[10px] mono text-slate-400"></div>
+        <div id="chokepoints-mini" class="grid grid-cols-2 gap-1 text-[11px] text-slate-400"></div>
       </div>
 
-      <div id="camera-modal" class="absolute inset-0 z-[60] bg-slate-950/96 backdrop-blur-md rounded-xl border border-cyan-600/40 flex-col p-3 overflow-y-auto">
+      <div id="camera-modal" class="absolute inset-0 z-[60] bg-[#12171f] rounded-lg border border-slate-700 flex-col p-3 overflow-y-auto">
         <div class="flex items-center justify-between mb-2">
-          <span class="mono text-xs font-bold text-cyan-300 tracking-wider">📷 CAMERA INSPECTOR</span>
-          <button type="button" onclick="closeCameraModal()" class="text-slate-400 hover:text-white text-lg px-1">✕</button>
+          <span class="text-xs font-semibold text-slate-100">Camera Inspector</span>
+          <button type="button" onclick="closeCameraModal()" class="text-slate-400 hover:text-white text-lg px-1" aria-label="Close">✕</button>
         </div>
-        <div id="camera-modal-loading" class="hidden flex items-center gap-2 text-xs mono text-cyan-400 py-6 justify-center">
-          <span class="inline-block w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin"></span>
-          Loading camera telemetry...
+        <div id="camera-modal-loading" class="hidden flex items-center gap-2 text-xs text-slate-400 py-6 justify-center">
+          <span class="inline-block w-3.5 h-3.5 border-2 border-slate-400 border-t-transparent rounded-full animate-spin"></span>
+          Loading camera...
         </div>
         <div id="camera-modal-body" class="space-y-3 text-xs">
-          <!-- Dynamic content rendered by JS -->
         </div>
       </div>
     </aside>
 
-    <!-- RIGHT SIDEBAR: AI COPILOT & THREAT DIRECTIVES -->
-    <aside id="right-sidebar" class="hidden lg:flex absolute top-3 right-3 bottom-16 w-96 glass-panel rounded-xl shadow-2xl z-40 flex-col transition-all duration-300">
+    <!-- RIGHT SIDEBAR -->
+    <aside id="right-sidebar" class="hidden lg:flex absolute top-3 right-3 bottom-16 w-96 glass-panel rounded-lg shadow-xl z-40 flex-col">
 
-      <!-- ENTITY INSPECTOR (DeepSeek targeted diagnostic) -->
-      <div id="entity-modal" class="absolute inset-0 z-[60] bg-slate-950/96 backdrop-blur-md rounded-xl border border-cyan-600/40 flex-col p-3 overflow-y-auto">
+      <div id="entity-modal" class="absolute inset-0 z-[60] bg-[#12171f] rounded-lg border border-slate-700 flex-col p-3 overflow-y-auto">
         <div class="flex items-center justify-between mb-2">
-          <span class="mono text-xs font-bold text-cyan-300 tracking-wider">ENTITY INSPECTOR</span>
-          <button type="button" onclick="closeEntityModal()" class="text-slate-400 hover:text-white text-lg px-1">✕</button>
+          <span class="text-xs font-semibold text-slate-100">Track Details</span>
+          <button type="button" onclick="closeEntityModal()" class="text-slate-400 hover:text-white text-lg px-1" aria-label="Close">✕</button>
         </div>
-        <div id="entity-modal-loading" class="hidden flex items-center gap-2 text-xs mono text-cyan-400 py-6 justify-center">
-          <span class="inline-block w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin"></span>
-          Synthesizing targeted diagnostic...
+        <div id="entity-modal-loading" class="hidden flex items-center gap-2 text-xs text-slate-400 py-6 justify-center">
+          <span class="inline-block w-3.5 h-3.5 border-2 border-slate-400 border-t-transparent rounded-full animate-spin"></span>
+          Loading details...
         </div>
         <div id="entity-modal-body" class="space-y-2 text-xs">
-          <div id="entity-risk-badge" class="mono text-[10px] font-bold px-2 py-0.5 rounded border inline-block">—</div>
-          <div id="entity-headline" class="mono font-bold text-slate-100 text-sm leading-snug">Select an entity on the map</div>
-          <p id="entity-insight" class="text-slate-300 text-[11px] leading-relaxed"></p>
-          <div id="entity-actions" class="space-y-1 text-[10px] mono text-cyan-300"></div>
-          <div id="entity-telemetry" class="grid grid-cols-2 gap-1 text-[10px] mono text-slate-400 border-t border-slate-800 pt-2"></div>
-          <div id="entity-provider" class="text-[9px] mono text-slate-500 text-right pt-1"></div>
+          <div id="entity-risk-badge" class="text-[11px] font-medium px-2 py-0.5 rounded border inline-block">—</div>
+          <div id="entity-headline" class="font-semibold text-slate-100 text-sm leading-snug">Select a track on the map</div>
+          <p id="entity-insight" class="text-slate-300 text-xs leading-relaxed"></p>
+          <div id="entity-actions" class="space-y-1 text-[11px] text-slate-300"></div>
+          <div id="entity-telemetry" class="grid grid-cols-2 gap-1 text-[11px] mono text-slate-400 border-t border-slate-800 pt-2"></div>
+          <div id="entity-provider" class="text-[10px] text-slate-500 text-right pt-1"></div>
           <div id="entity-snapshot-section" class="border-t border-slate-800 pt-2 mt-2 space-y-2">
             <div class="flex items-center justify-between gap-2">
-              <span class="mono text-[10px] font-bold text-cyan-300">SNAPSHOT VISUAL INSPECTION</span>
-              <span id="entity-snapshot-meta" class="text-[9px] mono text-slate-500 truncate"></span>
+              <span class="text-[11px] font-semibold text-slate-200">Snapshot</span>
+              <span id="entity-snapshot-meta" class="text-[10px] mono text-slate-500 truncate"></span>
             </div>
-            <div id="entity-snapshot-placeholder" class="hidden text-center py-3 text-slate-500 text-[10px]">
-              No forensic snapshot linked to this track yet.
-              <button type="button" onclick="generateTestSnapshot()" class="mt-2 block mx-auto px-2 py-1 bg-cyan-950 hover:bg-cyan-900 text-cyan-300 rounded border border-cyan-800 text-[10px] mono">Generate Test Snapshot</button>
+            <div id="entity-snapshot-placeholder" class="hidden text-center py-3 text-slate-500 text-xs">
+              No snapshot linked to this track yet.
+              <button type="button" onclick="generateTestSnapshot()" class="mt-2 block mx-auto px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded border border-slate-700 text-[11px]">Generate Test Snapshot</button>
             </div>
             <div id="entity-snapshot-viewer" class="hidden relative w-full rounded border border-slate-700 overflow-hidden bg-slate-900">
-              <img id="entity-snapshot-img" alt="Forensic snapshot" class="w-full block" />
+              <img id="entity-snapshot-img" alt="Detection snapshot" class="w-full block" />
               <canvas id="entity-snapshot-canvas" class="absolute top-0 left-0 w-full h-full pointer-events-none"></canvas>
             </div>
-            <button type="button" id="entity-vlm-btn" onclick="runVlmAnalysis()" class="hidden w-full py-1.5 mono text-[10px] font-bold bg-indigo-950 hover:bg-indigo-900 text-indigo-200 border border-indigo-700/50 rounded">🔍 Deep AI Vision Analysis</button>
-            <div id="entity-vlm-loading" class="hidden text-[10px] mono text-cyan-400 flex items-center gap-2 justify-center py-2">
-              <span class="inline-block w-3 h-3 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin"></span>
-              Running multimodal forensic analysis...
+            <button type="button" id="entity-vlm-btn" onclick="runVlmAnalysis()" class="hidden w-full py-1.5 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded">Inspect Snapshot</button>
+            <div id="entity-vlm-loading" class="hidden text-[11px] text-slate-400 flex items-center gap-2 justify-center py-2">
+              <span class="inline-block w-3 h-3 border-2 border-slate-400 border-t-transparent rounded-full animate-spin"></span>
+              Analyzing snapshot...
             </div>
-            <div id="entity-vlm-report" class="hidden space-y-1 text-[10px] text-slate-300 border border-slate-800 rounded p-2 bg-slate-900/80">
-              <div id="entity-vlm-risk" class="mono font-bold text-amber-300 text-[10px]"></div>
-              <p id="entity-vlm-visual" class="leading-relaxed text-[10px]"></p>
-              <p id="entity-vlm-env" class="text-slate-400 leading-relaxed text-[10px]"></p>
-              <ul id="entity-vlm-findings" class="list-disc pl-4 space-y-0.5 text-cyan-200/90 text-[10px]"></ul>
-              <p id="entity-vlm-action" class="mono text-emerald-300 text-[10px]"></p>
-              <div id="entity-vlm-provider" class="text-[9px] text-slate-500 text-right"></div>
+            <div id="entity-vlm-report" class="hidden space-y-1 text-[11px] text-slate-300 border border-slate-800 rounded p-2 bg-slate-900/70">
+              <div id="entity-vlm-risk" class="font-semibold text-amber-300 text-[11px]"></div>
+              <p id="entity-vlm-visual" class="leading-relaxed text-[11px]"></p>
+              <p id="entity-vlm-env" class="text-slate-400 leading-relaxed text-[11px]"></p>
+              <ul id="entity-vlm-findings" class="list-disc pl-4 space-y-0.5 text-slate-300 text-[11px]"></ul>
+              <p id="entity-vlm-action" class="text-emerald-300 text-[11px]"></p>
+              <div id="entity-vlm-provider" class="text-[10px] text-slate-500 text-right"></div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- AI SITREP CARD -->
-      <div class="p-3 border-b border-cyan-900/40 bg-slate-950/40">
+      <!-- SUMMARY CARD -->
+      <div class="p-3 border-b border-slate-800">
         <div class="flex items-center justify-between mb-1.5">
-          <div class="flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
-            <span class="mono text-xs font-bold text-cyan-300 tracking-wider">AI TACTICAL COPILOT</span>
-          </div>
-          <button onclick="fetchAiSitrep()" title="Regenerate SITREP" class="text-[10px] mono bg-cyan-950 hover:bg-cyan-900 text-cyan-300 px-2 py-0.5 rounded border border-cyan-700/50">⚡ SITREP</button>
+          <span class="text-xs font-semibold text-slate-200">Summary</span>
+          <button onclick="fetchAiSitrep()" title="Refresh summary" class="text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 py-0.5 rounded border border-slate-700">Refresh</button>
         </div>
 
-        <div id="ai-sitrep-card" class="bg-slate-900/90 rounded-lg p-2.5 border border-cyan-900/40 text-xs">
+        <div id="ai-sitrep-card" class="bg-slate-900/70 rounded-md p-2.5 border border-slate-800 text-xs">
           <div class="flex items-center justify-between gap-2 mb-1.5 whitespace-nowrap">
-            <span id="sitrep-badge" class="mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/50 truncate shrink-0 max-w-[210px] whitespace-nowrap">DEFCON 5 // SECURE</span>
+            <span id="sitrep-badge" class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800/60 truncate shrink-0 max-w-[210px] whitespace-nowrap">Clear</span>
             <span id="sitrep-time" class="mono text-[10px] text-slate-400 shrink-0 whitespace-nowrap">--:--:-- UTC</span>
           </div>
-          <div id="sitrep-headline" class="mono font-bold text-slate-200 mt-1.5 text-[11px] leading-snug break-words">Perimeter Secure</div>
+          <div id="sitrep-headline" class="font-semibold text-slate-100 mt-1 text-xs leading-snug break-words">No active alerts</div>
           <p id="sitrep-summary" class="text-slate-300 text-[11px] leading-relaxed mt-1">
-            Analyzing spatial telemetry and evaluating kinematic gating envelopes across acreage...
+            Sign in to load site status and active track summaries.
           </p>
-          <div id="sitrep-actions" class="mt-2 space-y-1 text-[10px] mono text-cyan-300"></div>
-          <div id="sitrep-provider" class="text-[9px] mono text-slate-500 mt-2 border-t border-slate-800 pt-1 text-right">Engine: Local Tactical Reasoner</div>
+          <div id="sitrep-actions" class="mt-2 space-y-1 text-[11px] text-slate-300"></div>
+          <div id="sitrep-provider" class="text-[10px] text-slate-500 mt-2 border-t border-slate-800 pt-1 text-right">Source: Local rules</div>
         </div>
 
-        <!-- NATURAL LANGUAGE OPERATOR COMMS -->
-        <div class="mt-2 flex gap-1">
-          <input id="ai-query-input" type="text" placeholder="Ask Tactical Copilot (e.g. Risk at North Gate?)..." 
+        <div class="mt-2 flex gap-1.5">
+          <input id="ai-query-input" type="text" placeholder="Ask about active tracks, gates, or cameras..."
                  onkeydown="if(event.key==='Enter') sendAiQuery()"
-                 class="flex-1 bg-slate-900 text-slate-200 text-xs px-2.5 py-1 rounded border border-slate-700 outline-none focus:border-cyan-500 mono" />
-          <button onclick="sendAiQuery()" class="px-2 py-1 bg-cyan-700 hover:bg-cyan-600 text-white mono text-xs font-bold rounded">Ask</button>
+                 class="flex-1 bg-slate-950 text-slate-200 text-xs px-2.5 py-1.5 rounded border border-slate-700 outline-none focus:border-blue-500" />
+          <button onclick="sendAiQuery()" class="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-medium rounded">Ask</button>
         </div>
-        <div id="ai-query-output" class="hidden mt-1.5 p-2 bg-slate-900/95 border border-cyan-600/50 rounded text-[11px] mono text-cyan-200"></div>
+        <div id="ai-query-output" class="hidden mt-1.5 p-2 bg-slate-900 border border-slate-700 rounded text-[11px] text-slate-200"></div>
       </div>
 
-      <!-- DIRECTIVES FEED -->
-      <div class="p-2 border-b border-cyan-900/30">
+      <!-- ALERTS / DIRECTIVES -->
+      <div class="p-2.5 border-b border-slate-800">
         <div class="flex items-center justify-between px-1 mb-1">
-          <span id="label-directives-header" class="mono text-[11px] font-bold text-amber-400">Herd Roundups &amp; Checks</span>
-          <span id="threat-indicator" class="text-[9px] mono bg-slate-900 text-slate-400 px-1.5 py-0.5 rounded border border-slate-700">STANDBY</span>
+          <span id="label-directives-header" class="text-xs font-semibold text-slate-200">Alerts</span>
+          <span id="threat-indicator" class="text-[10px] bg-slate-900 text-slate-400 px-1.5 py-0.5 rounded border border-slate-700">Idle</span>
         </div>
         <div id="directives-container" class="space-y-1.5 max-h-40 overflow-y-auto">
-          <div class="text-slate-500 text-xs text-center py-2">No active intercept directives</div>
+          <div class="text-slate-500 text-xs text-center py-2">No active alerts</div>
         </div>
       </div>
 
-      <!-- ACTIVE TRACKS -->
+      <!-- TRACKS -->
       <div class="flex-1 overflow-y-auto p-2.5 flex flex-col">
-        <div class="px-1 mb-1 text-[11px] mono text-slate-400 font-semibold flex items-center justify-between">
-          <span id="label-tracks-header">Livestock / Wildlife Tracks</span>
-          <span id="active-tracks-count" class="text-red-400">0 ACTIVE</span>
+        <div class="px-1 mb-1 text-xs text-slate-300 font-semibold flex items-center justify-between">
+          <span id="label-tracks-header">Tracks</span>
+          <span id="active-tracks-count" class="text-[11px] mono text-slate-400">0 active</span>
         </div>
         <div id="tracks-list" class="flex-1 overflow-y-auto space-y-1.5 text-xs">
-          <div class="text-slate-500 text-center py-4">Perimeter secure. Zero unassociated radar gates.</div>
+          <div class="text-slate-500 text-center py-4">No active tracks.</div>
         </div>
       </div>
     </aside>
@@ -558,86 +527,85 @@
     <!-- MAP CONTAINER -->
     <div id="map"></div>
 
-    <div id="map-control-bar" class="absolute top-[4.25rem] left-1/2 -translate-x-1/2 z-[45] flex items-center gap-2 glass-panel rounded-lg px-2 py-1 shadow-lg">
+    <div id="map-control-bar" class="absolute top-3 left-1/2 -translate-x-1/2 z-[45] flex items-center gap-1.5 glass-panel rounded-md px-2 py-1 shadow-md">
       <button type="button" id="btn-draw-zone" onclick="toggleZoneDrawMode()"
-        class="px-2.5 py-1 text-[11px] mono font-semibold bg-emerald-950/90 hover:bg-emerald-900 text-emerald-200 border border-emerald-600/50 rounded whitespace-nowrap">
-        [ ✏️ Draw Zone ]
+        class="px-2.5 py-1 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded whitespace-nowrap">
+        Draw Zone
       </button>
       <button type="button" id="btn-add-gate" onclick="toggleAddGateMode()"
-        class="px-2.5 py-1 text-[11px] mono font-semibold bg-slate-900/90 hover:bg-slate-800 text-amber-200 border border-amber-600/50 rounded whitespace-nowrap">
+        class="px-2.5 py-1 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded whitespace-nowrap">
         + Gate
       </button>
     </div>
 
-    <div id="draw-zone-card" class="absolute top-28 right-[25rem] z-[50] w-72 glass-panel rounded-xl shadow-2xl p-3 space-y-2">
-      <div class="mono text-xs font-bold text-emerald-300 tracking-wider">Save Pasture / Zone</div>
-      <p class="text-[10px] text-slate-400">Click the map to place vertices. Need at least 3 points.</p>
-      <label class="block text-[10px] mono text-slate-400">Zone Name</label>
+    <div id="draw-zone-card" class="absolute top-16 right-[25rem] z-[50] w-72 glass-panel rounded-lg shadow-xl p-3 space-y-2">
+      <div class="text-xs font-semibold text-slate-100">Save Zone</div>
+      <p class="text-[11px] text-slate-400">Click the map to place at least 3 vertices.</p>
+      <label class="block text-[11px] text-slate-400">Zone Name</label>
       <input id="draw-zone-name" type="text" placeholder="Alfalfa South 40"
-        class="w-full bg-slate-900 text-slate-200 text-xs px-2 py-1 rounded border border-slate-700 mono" />
-      <label class="block text-[10px] mono text-slate-400">Code</label>
+        class="w-full bg-slate-950 text-slate-200 text-xs px-2 py-1 rounded border border-slate-700" />
+      <label class="block text-[11px] text-slate-400">Code</label>
       <input id="draw-zone-code" type="text" placeholder="PASTURE-ALFALFA-S"
-        class="w-full bg-slate-900 text-slate-200 text-xs px-2 py-1 rounded border border-slate-700 mono" />
-      <label class="block text-[10px] mono text-slate-400">Type</label>
-      <select id="draw-zone-type" class="w-full bg-slate-900 text-slate-200 text-xs px-2 py-1 rounded border border-slate-700 mono">
+        class="w-full bg-slate-950 text-slate-200 text-xs px-2 py-1 rounded border border-slate-700 mono" />
+      <label class="block text-[11px] text-slate-400">Type</label>
+      <select id="draw-zone-type" class="w-full bg-slate-950 text-slate-200 text-xs px-2 py-1 rounded border border-slate-700">
         <option value="pasture">Pasture</option>
         <option value="paddock">Paddock</option>
         <option value="wash">Wash</option>
         <option value="restricted_zone">Restricted</option>
         <option value="container_bay">Container Bay</option>
       </select>
-      <label class="block text-[10px] mono text-slate-400">Color</label>
-      <input id="draw-zone-color" type="color" value="#22c55e" class="w-full h-8 rounded border border-slate-700 bg-slate-900" />
+      <label class="block text-[11px] text-slate-400">Color</label>
+      <input id="draw-zone-color" type="color" value="#22c55e" class="w-full h-8 rounded border border-slate-700 bg-slate-950" />
       <div class="flex gap-2 pt-1">
-        <button type="button" onclick="completeZoneDraw()" class="flex-1 py-1.5 mono text-[10px] font-bold bg-emerald-700 hover:bg-emerald-600 text-white rounded">Complete &amp; Save</button>
-        <button type="button" onclick="cancelZoneDraw()" class="flex-1 py-1.5 mono text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 rounded border border-slate-600">Cancel</button>
+        <button type="button" onclick="completeZoneDraw()" class="flex-1 py-1.5 text-xs font-medium bg-emerald-700 hover:bg-emerald-600 text-white rounded">Save</button>
+        <button type="button" onclick="cancelZoneDraw()" class="flex-1 py-1.5 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 rounded border border-slate-700">Cancel</button>
       </div>
     </div>
 
-    <!-- BOTTOM FLOATING SIMULATION & CONTROL BAR -->
-    <div class="absolute bottom-3 left-3 right-3 h-12 glass-panel rounded-xl shadow-2xl z-40 flex items-center justify-between px-3 md:px-4 gap-2 whitespace-nowrap overflow-x-auto flex-nowrap">
-      <div class="flex items-center gap-2 shrink-0 whitespace-nowrap flex-nowrap">
-        <span class="text-[11px] mono text-slate-400 font-bold mr-1 shrink-0 whitespace-nowrap">SIMULATION:</span>
-        <button onclick="runScenario('stray_cow')" class="px-2.5 py-1 text-xs mono font-semibold bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/50 rounded transition-colors whitespace-nowrap shrink-0">
-          ► Stray Cow Drift
+    <!-- BOTTOM CONTROL BAR -->
+    <div class="absolute bottom-3 left-3 right-3 h-11 glass-panel rounded-lg shadow-lg z-40 flex items-center justify-between px-3 gap-2 whitespace-nowrap overflow-x-auto flex-nowrap">
+      <div class="flex items-center gap-1.5 shrink-0 whitespace-nowrap flex-nowrap">
+        <span class="text-[11px] text-slate-400 font-medium mr-1 shrink-0 whitespace-nowrap">Scenarios:</span>
+        <button onclick="runScenario('stray_cow')" class="px-2.5 py-1 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded transition-colors whitespace-nowrap shrink-0">
+          Stray Cow
         </button>
-        <button onclick="runScenario('vehicle_intrusion')" class="px-2.5 py-1 text-xs mono font-semibold bg-red-950/80 hover:bg-red-900 text-red-300 border border-red-700/50 rounded transition-colors whitespace-nowrap shrink-0">
-          ► Vehicle Intrusion
+        <button onclick="runScenario('vehicle_intrusion')" class="px-2.5 py-1 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded transition-colors whitespace-nowrap shrink-0">
+          Vehicle Intrusion
         </button>
-        <button onclick="runScenario('pedestrian_hike')" class="px-2.5 py-1 text-xs mono font-semibold bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-700/50 rounded transition-colors whitespace-nowrap shrink-0">
-          ► Pedestrian Hike
+        <button onclick="runScenario('pedestrian_hike')" class="px-2.5 py-1 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded transition-colors whitespace-nowrap shrink-0">
+          Pedestrian Hike
         </button>
-        <button onclick="simulatePredatorIncursion()" class="px-2.5 py-1 text-xs mono font-semibold bg-rose-950/80 hover:bg-rose-900 text-rose-200 border border-rose-600/50 rounded transition-colors whitespace-nowrap shrink-0">
-          ► Predator Incursion
+        <button onclick="simulatePredatorIncursion()" class="px-2.5 py-1 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded transition-colors whitespace-nowrap shrink-0">
+          Predator Alert
         </button>
-        <button onclick="resetSimulation()" class="px-2.5 py-1 text-xs mono font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 rounded transition-colors whitespace-nowrap shrink-0">
-          ↺ Reset All
+        <button onclick="resetSimulation()" class="px-2.5 py-1 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700 rounded transition-colors whitespace-nowrap shrink-0">
+          Reset
         </button>
       </div>
 
-      <div class="flex items-center gap-2.5 text-xs mono shrink-0 whitespace-nowrap flex-nowrap">
-        <!-- Manual Camera Trigger Form -->
-        <div class="flex items-center gap-1.5 bg-slate-900/80 px-2 py-1 rounded border border-slate-700 shrink-0 whitespace-nowrap">
-          <label class="text-[10px] text-slate-400 whitespace-nowrap">Inject:</label>
-          <select id="sel-camera" class="bg-slate-950 text-cyan-300 text-xs rounded border border-slate-700 px-1 py-0.5 outline-none shrink-0">
+      <div class="flex items-center gap-2 text-xs shrink-0 whitespace-nowrap flex-nowrap">
+        <div class="flex items-center gap-1.5 bg-slate-900 px-2 py-0.5 rounded border border-slate-700 shrink-0 whitespace-nowrap">
+          <label class="text-[11px] text-slate-400 whitespace-nowrap">Simulate:</label>
+          <select id="sel-camera" class="bg-slate-950 text-slate-200 text-xs rounded border border-slate-700 px-1 py-0.5 outline-none shrink-0">
             <option value="cam-gate-north">cam-gate-north</option>
             <option value="cam-gate-south">cam-gate-south</option>
             <option value="cam-gate-east">cam-gate-east</option>
             <option value="cam-gate-west">cam-gate-west</option>
             <option value="cam-intersection">cam-intersection</option>
           </select>
-          <select id="sel-class" class="bg-slate-950 text-amber-300 text-xs rounded border border-slate-700 px-1 py-0.5 outline-none shrink-0">
+          <select id="sel-class" class="bg-slate-950 text-slate-200 text-xs rounded border border-slate-700 px-1 py-0.5 outline-none shrink-0">
             <option value="cow">Cow</option>
             <option value="truck">Truck</option>
             <option value="person">Person</option>
             <option value="car">Car</option>
           </select>
-          <button onclick="injectDetection()" class="px-2 py-0.5 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded text-[11px] transition-colors whitespace-nowrap shrink-0">
-            Emit
+          <button onclick="injectDetection()" class="px-2 py-0.5 bg-blue-600 hover:bg-blue-500 text-white font-medium rounded text-[11px] transition-colors whitespace-nowrap shrink-0">
+            Send
           </button>
         </div>
 
-        <span class="text-[10px] text-slate-400 hidden xl:inline shrink-0 whitespace-nowrap">Click map to relocate Response Unit</span>
+        <span class="text-[11px] text-slate-500 hidden xl:inline shrink-0 whitespace-nowrap">Click map to move response unit</span>
       </div>
     </div>
 
@@ -720,13 +688,39 @@
       if (objUrl) window.open(objUrl, '_blank', 'noopener');
     }
 
+    let _toastTimer = null;
+    function showToast(message, kind = 'info') {
+      const el = document.getElementById('app-toast');
+      if (!el) return;
+      const styles = {
+        info: 'bg-slate-900 text-slate-100 border-slate-700',
+        success: 'bg-emerald-950 text-emerald-200 border-emerald-700',
+        error: 'bg-red-950 text-red-200 border-red-700',
+      };
+      el.className = `fixed bottom-16 left-1/2 -translate-x-1/2 z-[120] max-w-md px-3.5 py-2 rounded-md border text-xs font-medium shadow-lg ${styles[kind] || styles.info}`;
+      el.textContent = message;
+      clearTimeout(_toastTimer);
+      _toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
+    }
+
+    function setConnStatus(label, dotColorClass) {
+      const text = document.getElementById('conn-status');
+      const dot = document.getElementById('conn-dot');
+      if (text) text.textContent = label;
+      if (dot) dot.className = `w-1.5 h-1.5 rounded-full ${dotColorClass}`;
+    }
+
     let copEventSource = null;
+    let _sseReconnectTimer = null;
 
     function closeCopStream() {
+      clearTimeout(_sseReconnectTimer);
+      _sseReconnectTimer = null;
       if (copEventSource) {
         copEventSource.close();
         copEventSource = null;
       }
+      if (!getAccessToken()) setConnStatus('Signed out', 'bg-slate-500');
     }
 
     async function fetchScopedStreamToken() {
@@ -741,13 +735,35 @@
 
     async function connectCopStream() {
       closeCopStream();
-      if (!getAccessToken()) return;
+      if (!getAccessToken()) {
+        setConnStatus('Signed out', 'bg-slate-500');
+        return;
+      }
+      setConnStatus('Connecting', 'bg-amber-400');
       const streamToken = await fetchScopedStreamToken();
-      if (!streamToken || !getAccessToken()) return;
+      if (!streamToken || !getAccessToken()) {
+        setConnStatus('Offline', 'bg-red-400');
+        return;
+      }
       copEventSource = new EventSource(
         `${API_BASE}/api/v1/cop/stream?token=${encodeURIComponent(streamToken)}`
       );
+      copEventSource.onopen = () => setConnStatus('Connected', 'bg-emerald-400');
+      copEventSource.onerror = () => {
+        if (copEventSource) {
+          copEventSource.close();
+          copEventSource = null;
+        }
+        if (!getAccessToken()) {
+          setConnStatus('Signed out', 'bg-slate-500');
+          return;
+        }
+        setConnStatus('Reconnecting', 'bg-amber-400');
+        clearTimeout(_sseReconnectTimer);
+        _sseReconnectTimer = setTimeout(() => connectCopStream(), 3000);
+      };
       copEventSource.addEventListener('cop_state', e => {
+        setConnStatus('Connected', 'bg-emerald-400');
         renderState(JSON.parse(e.data));
         fetchAiSitrep();
       });
@@ -799,13 +815,13 @@
 
       if (authSession.authenticated && user) {
         const role = (user.role || 'OPERATOR').toUpperCase();
-        badge.textContent = '[ ' + role + ' ] ' + user.email;
-        badge.className = 'px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800 text-[10px] mono';
+        badge.textContent = `${user.email} (${role.toLowerCase()})`;
+        badge.className = 'px-2 py-0.5 rounded bg-slate-900 text-slate-200 border border-slate-700 text-[11px]';
         badge.classList.remove('hidden');
         logoutBtn.classList.remove('hidden');
       } else if (authSession.guest) {
-        badge.textContent = '[ GUEST ]';
-        badge.className = 'px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-700 text-[10px] mono';
+        badge.textContent = 'Guest';
+        badge.className = 'px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-700 text-[11px]';
         badge.classList.remove('hidden');
         logoutBtn.classList.add('hidden');
       } else {
@@ -1380,7 +1396,7 @@
       if (dh) dh.textContent = profile.task_label || 'Operational Tasks';
       const th = document.getElementById('label-tracks-header');
       if (th) th.textContent = profile.entity_label || 'Entity Tracks';
-      document.title = (profile.app_title || 'Rian') + ' // COP';
+      document.title = (profile.app_title || 'Rian') + ' — Operations Map';
       const profileSwitcher = document.getElementById('profile-switcher');
       if (profileSwitcher && profile.profile_type) {
         profileSwitcher.value = profile.profile_type;
@@ -2190,7 +2206,7 @@
       document.getElementById('active-tracks-count').textContent = tracks.length + ' ACTIVE';
 
       if (directives.length > 0) {
-        document.getElementById('threat-indicator').className = 'text-[9px] mono bg-red-950 text-red-300 px-1.5 py-0.5 rounded border border-red-500 animate-pulse';
+        document.getElementById('threat-indicator').className = 'text-[10px] font-medium bg-red-950 text-red-200 px-1.5 py-0.5 rounded border border-red-800';
         document.getElementById('threat-indicator').textContent = 'DIRECTIVE ACTIVE';
       } else {
         document.getElementById('threat-indicator').className = 'text-[9px] mono bg-slate-900 text-slate-400 px-1.5 py-0.5 rounded border border-slate-700';
@@ -2324,7 +2340,7 @@
           </div>
         `;
       }).join('');
-      document.getElementById('tracks-list').innerHTML = tracksHtml || '<div class="text-slate-500 text-center py-6">Perimeter secure. Zero unassociated radar gates.</div>';
+      document.getElementById('tracks-list').innerHTML = tracksHtml || '<div class="text-slate-500 text-center py-6">No active tracks.</div>';
 
       syncTrackKinematics(tracks);
       startKinematicLoop();
@@ -2402,18 +2418,20 @@
     async function fetchAiSitrep() {
       try {
         const res = await apiFetch(`${API_BASE}/api/v1/cop/ai-sitrep`, { method: 'POST' });
+        if (!res.ok) return;
         const report = await res.json();
-        const threat = report.threat_status || report.threat_level || 'SECURE';
+        const rawThreat = String(report.threat_status || report.threat_level || 'Clear');
+        const threat = rawThreat.replace(/\s*\/\/\s*/g, ' — ').trim();
         const defcon = report.defcon_level != null ? report.defcon_level : 5;
         const badgeEl = document.getElementById('sitrep-badge');
-        badgeEl.textContent = `DEFCON ${defcon} // ${threat}`;
-        const threatUpper = String(threat).toUpperCase();
+        badgeEl.textContent = defcon >= 5 ? 'Clear' : `Level ${defcon}: ${threat}`;
+        const threatUpper = rawThreat.toUpperCase();
         if (threatUpper.includes('RED') || defcon <= 2) {
-          badgeEl.className = 'mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-950 text-red-300 border border-red-700/50 animate-pulse';
+          badgeEl.className = 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-red-950 text-red-300 border border-red-800/60';
         } else if (threatUpper.includes('AMBER') || defcon === 3) {
-          badgeEl.className = 'mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700/50';
+          badgeEl.className = 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800/60';
         } else {
-          badgeEl.className = 'mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/50';
+          badgeEl.className = 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800/60';
         }
         document.getElementById('sitrep-time').textContent = report.timestamp_utc || report.timestamp || '';
         document.getElementById('sitrep-headline').textContent = report.headline || '';
@@ -2630,20 +2648,29 @@
     async function loadState() {
       try {
         const res = await apiFetch(`${API_BASE}/api/v1/cop/state`);
+        if (!res.ok) {
+          if (res.status !== 401) showToast(`Failed to load state (${res.status})`, 'error');
+          return;
+        }
         const state = await res.json();
         renderState(state);
         await refreshPredatorThreats();
       } catch (e) {
         console.error('Error fetching state:', e);
+        showToast('Could not reach backend API.', 'error');
       }
     }
 
     async function updateDirectiveStatus(id, status) {
-      await apiFetch(`${API_BASE}/api/v1/directives/${id}/status`, {
+      const res = await apiFetch(`${API_BASE}/api/v1/directives/${id}/status`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status })
       });
+      if (!res.ok) {
+        showToast(`Failed to update alert status (${res.status})`, 'error');
+        return;
+      }
+      showToast(`Alert marked ${status.toLowerCase().replace('_', ' ')}.`, 'success');
       loadState();
       fetchAiSitrep();
     }
@@ -2651,22 +2678,37 @@
     async function runScenario(name) {
       const btn = event.target;
       const originalText = btn.textContent;
+      btn.disabled = true;
       btn.textContent = 'Running...';
       try {
-        await apiFetch(`${API_BASE}/api/v1/sim/run-scenario`, {
+        const res = await apiFetch(`${API_BASE}/api/v1/sim/run-scenario`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name })
         });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          showToast(data.detail || `Scenario failed (${res.status})`, 'error');
+          return;
+        }
+        showToast(`Scenario started: ${name.replace(/_/g, ' ')}.`, 'success');
         await loadState();
         await fetchAiSitrep();
+      } catch (e) {
+        showToast('Network error running scenario.', 'error');
       } finally {
+        btn.disabled = false;
         btn.textContent = originalText;
       }
     }
 
     async function resetSimulation() {
-      await apiFetch(`${API_BASE}/api/v1/sim/reset`, { method: 'POST' });
+      const res = await apiFetch(`${API_BASE}/api/v1/sim/reset`, { method: 'POST' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showToast(data.detail || `Reset failed (${res.status})`, 'error');
+        return;
+      }
+      showToast('Simulation state cleared.', 'success');
       await loadState();
       await fetchAiSitrep();
     }
@@ -2674,11 +2716,16 @@
     async function injectDetection() {
       const camera_name = document.getElementById('sel-camera').value;
       const entity_class = document.getElementById('sel-class').value;
-      await apiFetch(`${API_BASE}/api/v1/sim/inject`, {
+      const res = await apiFetch(`${API_BASE}/api/v1/sim/inject`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ camera_name, entity_class })
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showToast(data.detail || `Detection injection failed (${res.status})`, 'error');
+        return;
+      }
+      showToast(`Sent ${entity_class} detection from ${camera_name}.`, 'success');
       await loadState();
       await fetchAiSitrep();
     }

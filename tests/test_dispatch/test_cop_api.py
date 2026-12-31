@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -126,7 +125,7 @@ async def test_cop_dashboard_html(client):
     resp = await client.get("/cop")
     assert resp.status_code == 200
     assert "leaflet" in resp.text.lower()
-    assert "Rian COP" in resp.text
+    assert "Rian" in resp.text
 
 
 @pytest.mark.asyncio
