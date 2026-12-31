@@ -208,8 +208,63 @@ class TestSnapshotRestEndpoints:
         resp = await client.get(f"/api/v1/cameras/{camera_id}/snapshots")
         assert resp.status_code == 200
         body = resp.json()
-        assert len(body) >= 1
-        assert body[0]["snapshot_id"] == str(record.snapshot_id)
+        assert body["total_count"] >= 1
+        assert body["has_more"] is False
+        assert body["next_offset"] is None
+        assert body["items"][0]["snapshot_id"] == str(record.snapshot_id)
+
+    @pytest.mark.asyncio
+    async def test_camera_snapshots_pagination(self, client):
+        from datetime import datetime, timedelta, timezone
+
+        inspector = get_vlm_inspector()
+        camera_id = uuid4()
+        base_ts = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+        created = []
+        for idx in range(5):
+            created.append(
+                inspector.record_snapshot(
+                    sensor_id=camera_id,
+                    camera_name="Paged Cam",
+                    entity_class="cow",
+                    confidence=0.8,
+                    bounding_boxes=[_sample_box()],
+                    timestamp=base_ts + timedelta(minutes=idx),
+                )
+            )
+
+        p1 = await client.get(f"/api/v1/cameras/{camera_id}/snapshots?limit=2&offset=0")
+        assert p1.status_code == 200
+        d1 = p1.json()
+        assert d1["total_count"] == 5
+        assert d1["has_more"] is True
+        assert d1["next_offset"] == 2
+        assert [i["snapshot_id"] for i in d1["items"]] == [
+            str(created[4].snapshot_id),
+            str(created[3].snapshot_id),
+        ]
+
+        p2 = await client.get(f"/api/v1/cameras/{camera_id}/snapshots?limit=2&offset=2")
+        d2 = p2.json()
+        assert d2["has_more"] is True
+        assert d2["next_offset"] == 4
+        assert [i["snapshot_id"] for i in d2["items"]] == [
+            str(created[2].snapshot_id),
+            str(created[1].snapshot_id),
+        ]
+
+        p3 = await client.get(f"/api/v1/cameras/{camera_id}/snapshots?limit=2&offset=4")
+        d3 = p3.json()
+        assert d3["has_more"] is False
+        assert d3["next_offset"] is None
+        assert [i["snapshot_id"] for i in d3["items"]] == [str(created[0].snapshot_id)]
+
+        empty = await client.get(f"/api/v1/cameras/{camera_id}/snapshots?limit=2&offset=10")
+        de = empty.json()
+        assert de["items"] == []
+        assert de["total_count"] == 5
+        assert de["has_more"] is False
+        assert de["next_offset"] is None
 
     @pytest.mark.asyncio
     async def test_snapshot_image_endpoint(self, client):

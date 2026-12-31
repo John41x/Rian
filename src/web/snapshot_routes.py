@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import List
+from typing import List, Optional
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -32,14 +32,36 @@ class GenerateTrackSnapshotRequest(BaseModel):
     confidence: float = 0.88
 
 
-@router.get("/api/v1/cameras/{camera_id}/snapshots", response_model=List[SnapshotRecord])
+class PaginatedSnapshots(BaseModel):
+    items: List[SnapshotRecord]
+    total_count: int
+    limit: int
+    offset: int
+    next_offset: Optional[int] = None
+    has_more: bool
+
+
+@router.get("/api/v1/cameras/{camera_id}/snapshots", response_model=PaginatedSnapshots)
 async def list_camera_snapshots(
     camera_id: UUID,
-    limit: int = 10,
+    limit: int = Query(10, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     _: User = Depends(get_current_user),
-) -> List[SnapshotRecord]:
+) -> PaginatedSnapshots:
     inspector = get_vlm_inspector()
-    return inspector.get_camera_snapshots(camera_id, limit=limit)
+    items, total_count = inspector.get_camera_snapshots_page(
+        camera_id, limit=limit, offset=offset
+    )
+    has_more = (offset + len(items)) < total_count
+    next_offset = offset + len(items) if has_more else None
+    return PaginatedSnapshots(
+        items=items,
+        total_count=total_count,
+        limit=limit,
+        offset=offset,
+        next_offset=next_offset,
+        has_more=has_more,
+    )
 
 
 @router.get("/api/v1/snapshots/{snapshot_id}/image")

@@ -1,6 +1,4 @@
-"""
-Multimodal VLM forensic snapshot inspector (spec 16).
-"""
+"""Multimodal VLM snapshot inspector."""
 
 from __future__ import annotations
 
@@ -16,6 +14,7 @@ from pydantic import BaseModel
 
 from src.common.config import settings
 from src.common.domains import get_domain_profile
+from src.common.http_retry import post_with_retry
 from tools.mock_camera import generate_synthetic_jpeg
 
 logger = logging.getLogger("rian.vlm_inspector")
@@ -158,14 +157,23 @@ class VlmForensicInspector:
         self._persist_image(snapshot_id, synthetic)
         return synthetic
 
-    def get_camera_snapshots(self, camera_id: UUID, limit: int = 10) -> List[SnapshotRecord]:
-        ids = self._camera_index.get(camera_id, [])[:limit]
-        out: List[SnapshotRecord] = []
-        for sid in ids:
+    def get_camera_snapshots_page(
+        self, camera_id: UUID, limit: int = 10, offset: int = 0
+    ) -> tuple[List[SnapshotRecord], int]:
+        """Return deterministically ordered (timestamp DESC, id DESC) snapshot page."""
+        records: List[SnapshotRecord] = []
+        for sid in self._camera_index.get(camera_id, []):
             rec = self._snapshots.get(sid)
             if rec is not None:
-                out.append(rec)
-        return out
+                records.append(rec)
+        records.sort(key=lambda r: (r.timestamp, str(r.snapshot_id)), reverse=True)
+        total = len(records)
+        page = records[offset : offset + limit]
+        return page, total
+
+    def get_camera_snapshots(self, camera_id: UUID, limit: int = 10) -> List[SnapshotRecord]:
+        page, _ = self.get_camera_snapshots_page(camera_id, limit=limit, offset=0)
+        return page
 
     def link_track_snapshot(self, track_id: UUID, snapshot_id: UUID) -> None:
         self._track_latest[track_id] = snapshot_id
@@ -280,7 +288,8 @@ class VlmForensicInspector:
             "temperature": 0.2,
         }
         async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(
+            resp = await post_with_retry(
+                client,
                 f"{settings.DEEPSEEK_BASE_URL.rstrip('/')}/chat/completions",
                 headers={
                     "Authorization": f"Bearer {api_key}",
@@ -288,7 +297,6 @@ class VlmForensicInspector:
                 },
                 json=payload,
             )
-            resp.raise_for_status()
             data = resp.json()
 
         raw = data["choices"][0]["message"]["content"]

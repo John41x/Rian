@@ -246,9 +246,10 @@ async def test_list_camera_events(client, unique_camera_payload):
 
     events_resp = await client.get(f"/api/v1/cameras/{camera_id}/events")
     assert events_resp.status_code == 200
-    events = events_resp.json()
+    body = events_resp.json()
+    assert body["total_count"] >= 1
+    events = body["items"]
     assert isinstance(events, list)
-    assert len(events) >= 1
     match = next(e for e in events if e["id"] == str(event_id))
     assert match["object_class"] == "person"
     assert match["confidence"] == 0.88

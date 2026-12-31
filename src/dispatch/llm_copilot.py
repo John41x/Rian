@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from src.common.config import settings
 from src.common.domains import DomainProfile, get_domain_profile
+from src.common.http_retry import post_with_retry
 from src.dispatch.guards import (
     apply_output_evidence_guards,
     build_fenced_evidence,
@@ -621,7 +622,8 @@ class TacticalCopilot:
         if tools:
             payload["tools"] = tools
         async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(
+            resp = await post_with_retry(
+                client,
                 f"{self.deepseek_base_url}/chat/completions",
                 headers={
                     "Authorization": f"Bearer {self.deepseek_key}",
@@ -629,7 +631,6 @@ class TacticalCopilot:
                 },
                 json=payload,
             )
-            resp.raise_for_status()
             return resp.json()
 
     async def _call_deepseek_sitrep(self, cop_state: Dict[str, Any]) -> TacticalSitrepReport:
@@ -870,7 +871,8 @@ class TacticalCopilot:
             f"COP State: {cop_state}"
         )
         async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(
+            resp = await post_with_retry(
+                client,
                 "https://api.openai.com/v1/chat/completions",
                 headers={"Authorization": f"Bearer {self.openai_key}", "Content-Type": "application/json"},
                 json={
@@ -887,11 +889,12 @@ class TacticalCopilot:
 
     async def _call_openai_query(self, query: str, cop_state: Dict[str, Any]) -> str:
         prompt = (
-            "You are RIAN TACTICAL COMMAND copilot. Answer concisely from live COP state.\n"
+            "You are RIAN operations assistant. Answer concisely from live COP state.\n"
             f"COP State: {cop_state}\nOperator Query: {query}"
         )
         async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(
+            resp = await post_with_retry(
+                client,
                 "https://api.openai.com/v1/chat/completions",
                 headers={"Authorization": f"Bearer {self.openai_key}", "Content-Type": "application/json"},
                 json={
@@ -906,11 +909,12 @@ class TacticalCopilot:
 
     async def _call_anthropic_sitrep(self, cop_state: Dict[str, Any]) -> Dict[str, Any]:
         prompt = (
-            "You are RIAN TACTICAL COMMAND. Output JSON with keys: timestamp, threat_level, "
+            "You are RIAN operations assistant. Output JSON with keys: timestamp, threat_level, "
             f"headline, summary, action_items for COP state: {cop_state}"
         )
         async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(
+            resp = await post_with_retry(
+                client,
                 "https://api.anthropic.com/v1/messages",
                 headers={
                     "x-api-key": self.anthropic_key,
@@ -929,9 +933,10 @@ class TacticalCopilot:
             return parsed
 
     async def _call_anthropic_query(self, query: str, cop_state: Dict[str, Any]) -> str:
-        prompt = f"COP State: {cop_state}\nOperator Query: {query}\nAnswer as Rian Tactical Command briefly:"
+        prompt = f"COP State: {cop_state}\nOperator Query: {query}\nAnswer briefly:"
         async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(
+            resp = await post_with_retry(
+                client,
                 "https://api.anthropic.com/v1/messages",
                 headers={
                     "x-api-key": self.anthropic_key,

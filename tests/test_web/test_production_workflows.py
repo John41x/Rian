@@ -118,7 +118,9 @@ async def test_test_probe_persists_detection_event(client):
 
     events_resp = await client.get(f"/api/v1/cameras/{camera_id}/events")
     assert events_resp.status_code == 200
-    events = events_resp.json()
+    body = events_resp.json()
+    events = body["items"]
+    assert body["total_count"] >= 1
     assert len(events) >= 1
     latest = events[0]
     assert latest["object_class"] == "person"
@@ -129,7 +131,6 @@ async def test_test_probe_persists_detection_event(client):
 
 @pytest.mark.asyncio
 async def test_domain_profile_switch_runtime(client):
-    original = settings.OPERATION_PROFILE
     reset_zone_manager()
     try:
         post_resp = await client.post(

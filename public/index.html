@@ -1828,13 +1828,33 @@
       }).join('');
     }
 
-    function renderCameraModalBody(camera, events) {
+    function renderCameraModalBody(camera, eventsOrPage) {
+      const page = Array.isArray(eventsOrPage)
+        ? { items: eventsOrPage, total_count: eventsOrPage.length, limit: eventsOrPage.length || CAMERA_EVENTS_PAGE_SIZE, offset: 0, next_offset: null, has_more: false }
+        : (eventsOrPage || { items: [], total_count: 0, limit: CAMERA_EVENTS_PAGE_SIZE, offset: 0, next_offset: null, has_more: false });
+      const events = page.items || [];
+      const total = Number(page.total_count || 0);
+      const offset = Number(page.offset || 0);
+      const limit = Number(page.limit || CAMERA_EVENTS_PAGE_SIZE);
+      const pageSummaryText = total > 0
+        ? `${offset + 1}-${offset + events.length} of ${total}`
+        : '0 events';
+      const prevDisabled = offset <= 0;
+      const nextDisabled = !page.has_more;
+      const pagerHtml = total > limit
+        ? `<div class="flex items-center justify-between gap-2 pt-2">
+            <button type="button" ${prevDisabled ? 'disabled' : ''} onclick="loadCameraEventsPage('${camera.id}', ${Math.max(0, offset - limit)})"
+              class="px-2 py-1 text-[10px] rounded border border-slate-700 bg-slate-900 text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed">Previous</button>
+            <button type="button" ${nextDisabled ? 'disabled' : ''} onclick="loadCameraEventsPage('${camera.id}', ${page.next_offset ?? (offset + limit)})"
+              class="px-2 py-1 text-[10px] rounded border border-slate-700 bg-slate-900 text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed">Next</button>
+          </div>`
+        : '';
       const active = camera.status === 'active';
       const lat = camera.location ? camera.location[1] : (camera.lat ?? 0);
       const lon = camera.location ? camera.location[0] : (camera.lon ?? 0);
       const batteryNum = typeof camera.battery_level === 'number' ? camera.battery_level : null;
       const battery = batteryNum != null ? batteryNum : '—';
-      const solar = camera.solar_charging ? '☀️ Solar charging' : 'Grid / battery only';
+      const solar = camera.solar_charging ? 'Solar charging' : 'Grid / battery only';
       const email = camera.sender_email || '—';
       const coordText = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
       const eventsHtml = renderCameraEventsTimeline(events, camera.id);
@@ -1860,35 +1880,63 @@
         </div>
         <div class="py-2">${renderCompassDial(camera.azimuth_deg, camera.fov_angle)}</div>
         <div class="grid grid-cols-1 gap-1.5">
-          <button type="button" onclick="runCameraMotionTest('${camera.id}')" class="w-full py-1.5 mono text-[10px] font-bold bg-cyan-950 hover:bg-cyan-900 text-cyan-200 border border-cyan-700/50 rounded">⚡ Test Motion Probe</button>
-          <button type="button" onclick="flyToCoord(${lat}, ${lon}); closeCameraModal();" class="w-full py-1.5 mono text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 rounded">📍 Center Map</button>
-          <button type="button" onclick="triggerCameraSiren('${camera.id}', ${JSON.stringify(camera.node_name || '')})" class="w-full py-1.5 mono text-[10px] font-bold bg-red-950 hover:bg-red-900 text-red-200 border border-red-700/50 rounded">🔊 Trigger Siren</button>
-          <div id="siren-status" class="text-[10px] mono text-slate-500"></div>
+          <button type="button" onclick="runCameraMotionTest('${camera.id}')" class="w-full py-1.5 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded">Test Motion Probe</button>
+          <button type="button" onclick="flyToCoord(${lat}, ${lon}); closeCameraModal();" class="w-full py-1.5 text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded">Center Map</button>
+          <button type="button" onclick="triggerCameraSiren('${camera.id}', ${JSON.stringify(camera.node_name || '')})" class="w-full py-1.5 text-[11px] font-medium bg-red-950 hover:bg-red-900 text-red-200 border border-red-800 rounded">Trigger Siren</button>
+          <div id="siren-status" class="text-[11px] text-slate-400"></div>
         </div>
         <div class="border-t border-slate-800 pt-2">
-          <div class="mono text-[10px] font-bold text-cyan-300 mb-2">PAST RECORDED EVENTS</div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-semibold text-slate-200">Recent Events</span>
+            <span id="camera-events-range" class="text-[10px] mono text-slate-400">${pageSummaryText}</span>
+          </div>
           <div class="space-y-2 max-h-48 overflow-y-auto">${eventsHtml}</div>
+          ${pagerHtml}
         </div>
       `;
       hydrateSnapshotImages(document.getElementById('camera-modal-body'));
     }
 
-    async function fetchCameraEvents(cameraId) {
-      const resp = await apiFetch(`${API_BASE}/api/v1/cameras/${cameraId}/events`);
-      if (!resp.ok) return [];
-      return resp.json();
+    let currentCameraEventsOffset = 0;
+    const CAMERA_EVENTS_PAGE_SIZE = 10;
+
+    async function fetchCameraEvents(cameraId, offset = 0, limit = CAMERA_EVENTS_PAGE_SIZE) {
+      const resp = await apiFetch(
+        `${API_BASE}/api/v1/cameras/${cameraId}/events?limit=${limit}&offset=${offset}`
+      );
+      if (!resp.ok) {
+        return { items: [], total_count: 0, limit, offset, next_offset: null, has_more: false };
+      }
+      const data = await resp.json();
+      if (Array.isArray(data)) {
+        return { items: data, total_count: data.length, limit, offset, next_offset: null, has_more: false };
+      }
+      return data;
+    }
+
+    async function loadCameraEventsPage(cameraId, offset) {
+      currentCameraEventsOffset = Math.max(0, offset);
+      const page = await fetchCameraEvents(cameraId, currentCameraEventsOffset);
+      const camera = (currentState.sensors || []).find(s => s.id === cameraId);
+      if (camera) renderCameraModalBody(camera, page);
     }
 
     async function runCameraMotionTest(cameraId) {
-      await apiFetch(`${API_BASE}/api/v1/cameras/${cameraId}/test-probe`, { method: 'POST' });
+      const res = await apiFetch(`${API_BASE}/api/v1/cameras/${cameraId}/test-probe`, { method: 'POST' });
+      if (!res.ok) {
+        showToast(`Motion probe failed (${res.status})`, 'error');
+        return;
+      }
+      currentCameraEventsOffset = 0;
       await loadState();
-      const events = await fetchCameraEvents(cameraId);
+      const page = await fetchCameraEvents(cameraId, 0);
       const camera = (currentState.sensors || []).find(s => s.id === cameraId);
-      if (camera) renderCameraModalBody(camera, events);
+      if (camera) renderCameraModalBody(camera, page);
     }
 
     async function openCameraModal(cameraId) {
       currentCameraModalId = cameraId;
+      currentCameraEventsOffset = 0;
       document.getElementById('camera-modal').classList.add('open');
       document.getElementById('camera-modal-loading').classList.remove('hidden');
       document.getElementById('camera-modal-body').innerHTML = '';
@@ -1903,9 +1951,9 @@
           const resp = await apiFetch(`${API_BASE}/api/v1/cameras/${cameraId}`);
           if (resp.ok) camera = { ...(await resp.json()), ...stateCamera };
         }
-        const events = await fetchCameraEvents(cameraId);
+        const page = await fetchCameraEvents(cameraId, 0);
         if (camera) {
-          renderCameraModalBody(camera, events);
+          renderCameraModalBody(camera, page);
         } else {
           document.getElementById('camera-modal-body').innerHTML = '<div class="text-red-400 mono text-xs">Camera not found.</div>';
         }

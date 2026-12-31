@@ -5,29 +5,114 @@ Spatial query service: network snap, chokepoints, elevation/slope sampling.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
 import numpy as np
+import rasterio
 from affine import Affine
+from rasterio.enums import Resampling
+from rasterio.windows import Window, from_bounds
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.common.database import async_session_factory
-from src.common.schemas import EntityClass, PointLonLat
+from src.common.schemas import EntityClass
 from src.spatial.raster import compute_friction_surface, slope_from_elevation_grid
 
 logger = logging.getLogger(__name__)
 
 VerticesTable = "property_network_edges_vertices_pgr"
 EdgesTable = "property_network_edges"
+DEFAULT_DEM_PATH = Path(__file__).resolve().parents[2] / "data" / "rasters" / "synthetic_dem.tif"
+
+
+def _read_dem_window(
+    dem_path: Path,
+    center_lon: float,
+    center_lat: float,
+    radius_meters: float,
+    side: int,
+) -> Optional[np.ndarray]:
+    """Read and resample a WGS84 DEM window centered on (lon, lat).
+
+    Clamps to raster bounds and handles inverted north/south transforms and nodata.
+    Returns None if the raster file is missing, does not overlap, or is all nodata.
+    """
+    if not dem_path.is_file():
+        return None
+
+    m_per_deg_lat = 111_320.0
+    m_per_deg_lon = m_per_deg_lat * float(np.cos(np.deg2rad(center_lat)))
+    dlon = radius_meters / max(m_per_deg_lon, 1e-6)
+    dlat = radius_meters / m_per_deg_lat
+
+    q_left = center_lon - dlon
+    q_right = center_lon + dlon
+    q_south = center_lat - dlat
+    q_north = center_lat + dlat
+
+    try:
+        with rasterio.open(dem_path) as ds:
+            r_left = min(ds.bounds.left, ds.bounds.right)
+            r_right = max(ds.bounds.left, ds.bounds.right)
+            r_south = min(ds.bounds.bottom, ds.bounds.top)
+            r_north = max(ds.bounds.bottom, ds.bounds.top)
+
+            # No overlap with query envelope
+            if q_right <= r_left or q_left >= r_right or q_north <= r_south or q_south >= r_north:
+                return None
+
+            c_left = max(q_left, r_left)
+            c_right = min(q_right, r_right)
+            c_south = max(q_south, r_south)
+            c_north = min(q_north, r_north)
+
+            # Handle rasters whose Affine transform uses positive y pixel size
+            if ds.transform.e < 0:
+                win = from_bounds(c_left, c_south, c_right, c_north, transform=ds.transform)
+            else:
+                win = from_bounds(c_left, c_north, c_right, c_south, transform=ds.transform)
+
+            full = Window(0, 0, ds.width, ds.height)
+            clamped = win.intersection(full)
+            if clamped.width <= 0 or clamped.height <= 0:
+                return None
+
+            data = ds.read(
+                1,
+                window=clamped,
+                out_shape=(side, side),
+                boundless=True,
+                fill_value=np.nan,
+                resampling=Resampling.bilinear,
+            ).astype(np.float64)
+
+            if ds.nodata is not None:
+                data = np.where(np.isclose(data, ds.nodata), np.nan, data)
+
+            if not np.any(np.isfinite(data)):
+                return None
+            if np.any(~np.isfinite(data)):
+                fill = float(np.nanmedian(data))
+                data = np.where(np.isfinite(data), data, fill)
+            return data
+    except Exception as exc:
+        logger.debug("DEM window read failed for %s: %s", dem_path, exc)
+        return None
 
 
 class SpatialService:
     """Async PostGIS-backed spatial operations for the Rian platform."""
 
-    def __init__(self, session: Optional[AsyncSession] = None) -> None:
+    def __init__(
+        self,
+        session: Optional[AsyncSession] = None,
+        dem_path: Optional[Path | str] = None,
+    ) -> None:
         self._session = session
+        self._dem_path = Path(dem_path) if dem_path is not None else DEFAULT_DEM_PATH
 
     async def _get_session(self) -> Tuple[AsyncSession, bool]:
         if self._session is not None:
@@ -175,18 +260,23 @@ class SpatialService:
         """
         Extract a 2D friction surface (seconds/meter) around a point.
 
-        Uses a synthetic flat DEM window when no raster is loaded; slope is derived
-        locally from the elevation grid when present.
+        Samples a windowed slice from the configured DEM GeoTIFF via rasterio,
+        falling back to a flat elevation grid (seeded from PostGIS if available)
+        when the raster file is missing or outside bounds.
         """
         side = max(3, int(2 * radius_meters / resolution_m) + 1)
-        half = (side - 1) / 2.0
-        rows = np.linspace(-half, half, side) * resolution_m
-        cols = np.linspace(-half, half, side) * resolution_m
-        yy, xx = np.meshgrid(rows, cols, indexing="ij")
+        elevation_grid = _read_dem_window(
+            self._dem_path,
+            center_lon,
+            center_lat,
+            radius_meters,
+            side,
+        )
+        if elevation_grid is None:
+            elevation, _ = await self.get_elevation_and_slope(center_lon, center_lat)
+            base_elev = elevation if elevation is not None else 100.0
+            elevation_grid = np.full((side, side), base_elev, dtype=np.float64)
 
-        elevation, _ = await self.get_elevation_and_slope(center_lon, center_lat)
-        base_elev = elevation if elevation is not None else 100.0
-        elevation_grid = base_elev + 0.01 * (xx + yy)
         slope_grid = slope_from_elevation_grid(elevation_grid, resolution_m)
 
         travel_mode = "foot"

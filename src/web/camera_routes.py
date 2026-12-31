@@ -172,16 +172,32 @@ async def get_camera(
     return _row_to_camera_response(row)
 
 
-@router.get("/api/v1/cameras/{camera_id}/events", response_model=List[CameraEventItem])
+class PaginatedCameraEvents(BaseModel):
+    items: List[CameraEventItem]
+    total_count: int
+    limit: int
+    offset: int
+    next_offset: Optional[int] = None
+    has_more: bool
+
+
+@router.get("/api/v1/cameras/{camera_id}/events", response_model=PaginatedCameraEvents)
 async def list_camera_events(
     camera_id: UUID,
     limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     _: User = Depends(get_current_user),
-) -> List[CameraEventItem]:
+) -> PaginatedCameraEvents:
     async with async_session_factory() as session:
         existing = await _fetch_camera(session, camera_id)
         if not existing:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Camera not found")
+
+        count_res = await session.execute(
+            text("SELECT COUNT(*) FROM detection_events WHERE sensor_id = :camera_id"),
+            {"camera_id": str(camera_id)},
+        )
+        total_count = int(count_res.scalar_one())
 
         result = await session.execute(
             text(
@@ -196,15 +212,25 @@ async def list_camera_events(
                     processed_latency_ms
                 FROM detection_events
                 WHERE sensor_id = :camera_id
-                ORDER BY event_timestamp DESC
-                LIMIT :limit
+                ORDER BY event_timestamp DESC, id DESC
+                LIMIT :limit OFFSET :offset
                 """
             ),
-            {"camera_id": str(camera_id), "limit": limit},
+            {"camera_id": str(camera_id), "limit": limit, "offset": offset},
         )
         rows = [dict(r) for r in result.mappings().all()]
 
-    return [_event_row_to_item(row) for row in rows]
+    items = [_event_row_to_item(row) for row in rows]
+    has_more = (offset + len(items)) < total_count
+    next_offset = offset + len(items) if has_more else None
+    return PaginatedCameraEvents(
+        items=items,
+        total_count=total_count,
+        limit=limit,
+        offset=offset,
+        next_offset=next_offset,
+        has_more=has_more,
+    )
 
 
 @router.get("/api/v1/cameras", response_model=List[CameraDetailResponse])
