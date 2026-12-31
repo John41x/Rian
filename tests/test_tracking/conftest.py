@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import pytest
 import psycopg
 
 from src.common.config import settings
-from src.common.schemas import EntityClass
 
 
 def _db_available() -> bool:

@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 import psycopg
 
 from src.common.config import settings
-from src.common.schemas import EntityClass, TrackStatus
+from src.common.schemas import TrackStatus
 from src.tracking.state_worker import TrackStateWorker
 
 

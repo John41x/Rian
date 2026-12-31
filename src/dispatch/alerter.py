@@ -5,13 +5,13 @@ Twilio SMS / WhatsApp tactical alert dispatcher with debouncing (spec 04 §4).
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 from uuid import UUID
 
 from src.common.config import settings
-from src.common.schemas import EntityClass, TacticalDirective
+from src.common.schemas import TacticalDirective
 
 logger = logging.getLogger(__name__)
 

@@ -1,6 +1,4 @@
-import math
 
-import pytest
 
 from src.common.schemas import EntityClass
 from src.tracking.herd_behavior import (

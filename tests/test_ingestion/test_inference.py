@@ -1,9 +1,7 @@
 """YOLO inference processor tests (mock mode)."""
 
-import io
 
 import pytest
-from PIL import Image
 
 from src.common.schemas import EntityClass
 from src.ingestion.inference import (

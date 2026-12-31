@@ -103,7 +103,6 @@ class TestEvidenceGuards:
         assert guarded["fenced_evidence"]["verified_chokepoints"] == ["South Gate"]
 
     def test_verified_names_pass_through(self):
-        cop = _sample_cop_state()
         text = "Intercept TRK-001 at South Gate"
         fenced, rejected = fence_text_entity_references(
             text,

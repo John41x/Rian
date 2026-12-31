@@ -6,11 +6,10 @@ import math
 from uuid import uuid4
 
 import numpy as np
-import pytest
 from shapely.geometry import Point, shape
 
 from src.common.schemas import EntityClass
-from src.spatial.raster import compute_friction_surface, tobler_seconds_per_meter
+from src.spatial.raster import tobler_seconds_per_meter
 from src.tracking.isochrone import (
     build_local_friction_window,
     compute_reachability_geojson,
@@ -47,7 +46,7 @@ def test_vehicle_isochrone_channels_along_road_column():
         road_corridor_col=road_col,
     )
     times = solve_travel_time_grid(friction, cell_size_m=10.0)
-    center_r, center_c = side // 2, side // 2
+    center_r, _ = side // 2, side // 2
     on_road = times[center_r + 8, road_col]
     off_road = times[center_r, road_col + 12]
     assert np.isfinite(on_road)

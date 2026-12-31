@@ -9,9 +9,8 @@ Validates the full operational pipeline:
 
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -27,7 +26,7 @@ from src.common.schemas import (
     TrackState,
     TrackStatus,
 )
-from src.dispatch.alerter import AlertResult, TwilioAlerter
+from src.dispatch.alerter import AlertResult
 from src.engine import RianEngine
 from src.ingestion.inference import InferenceConfig, YOLOInferenceProcessor
 from src.web.app import app

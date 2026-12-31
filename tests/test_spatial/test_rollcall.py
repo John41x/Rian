@@ -13,7 +13,7 @@ from httpx import ASGITransport, AsyncClient
 
 from src.common.domains import NORTH_PASTURE_TEST_LAT, NORTH_PASTURE_TEST_LON
 from src.ingestion.vlm_inspector import BoundingBoxOverlay, reset_vlm_inspector_for_tests
-from src.spatial.rollcall_service import RollCallService, get_rollcall_service, reset_rollcall_service_for_tests
+from src.spatial.rollcall_service import RollCallService, reset_rollcall_service_for_tests
 from src.spatial.zones import ZoneManager
 from src.web.app import CopState, app
 

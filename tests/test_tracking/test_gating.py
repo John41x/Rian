@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-import pytest
 
 from src.common.schemas import EntityClass
 from src.tracking.gating import evaluate_spatiotemporal_gate
