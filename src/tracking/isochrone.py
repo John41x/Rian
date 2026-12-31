@@ -1,8 +1,9 @@
-"""Anisotropic cost-distance isochrone wavefront solver (spec §4)."""
+"""Anisotropic cost-distance isochrone wavefront solver."""
 
 from __future__ import annotations
 
 import heapq
+import logging
 import math
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -15,6 +16,8 @@ from shapely.ops import unary_union
 
 from src.common.schemas import EntityClass, PointLonLat
 from src.tracking.constants import CLASS_HEADING_KAPPA, ISOCHRONE_CELL_SIZE_M
+
+logger = logging.getLogger(__name__)
 
 
 def _meters_to_lonlat_offset(
@@ -201,7 +204,7 @@ def extract_reachability_contour(
 
     try:
         from rasterio.features import shapes
-        from rasterio.transform import from_origin
+        from rasterio.transform import Affine
         from shapely.geometry import shape as to_shape
 
         side = travel_times.shape[0]
@@ -214,7 +217,7 @@ def extract_reachability_contour(
         res_x = cell_size_m / m_per_deg_lon
         res_y = cell_size_m / m_per_deg_lat
 
-        transform = from_origin(west_lon, north_lat, res_x, res_y)
+        transform = Affine.translation(west_lon, north_lat) @ Affine.scale(res_x, -res_y)
         geoms = [
             to_shape(g)
             for g, val in shapes(mask.astype(np.uint8), mask=mask, transform=transform)

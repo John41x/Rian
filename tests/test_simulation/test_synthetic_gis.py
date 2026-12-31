@@ -82,6 +82,8 @@ def test_export_dem_geotiff(tmp_path: Path):
     with rasterio.open(out) as src:
         assert src.width == GRID_SIZE
         assert src.height == GRID_SIZE
+        assert src.transform.e < 0
+        assert src.bounds.bottom < 36.745 < src.bounds.top
         band = src.read(1)
         assert band.dtype == np.float32
         center_val = band[500, 500]

@@ -13,10 +13,10 @@ from typing import Iterable, List, Sequence, Tuple
 import numpy as np
 import psycopg
 from rasterio.crs import CRS
-from rasterio.transform import from_origin
+from rasterio.transform import Affine
 
 from src.common.config import settings
-from tools.kinematics import elevation_m, slope_degrees_grid
+from tools.kinematics import slope_degrees_grid
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +135,7 @@ def export_dem_geotiff(
     pixel_w = RESOLUTION_M / _m_per_deg_lon(RANCH_CENTER_LAT)
     pixel_h = RESOLUTION_M / M_PER_DEG_LAT
     north_lat = sw_lat + DOMAIN_SIZE_M / M_PER_DEG_LAT
-    transform = from_origin(sw_lon, north_lat, pixel_w, -pixel_h)
+    transform = Affine.translation(sw_lon, north_lat) @ Affine.scale(pixel_w, -pixel_h)
 
     profile = {
         "driver": "GTiff",

@@ -130,3 +130,36 @@ CREATE TABLE IF NOT EXISTS spatial_zones (
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_spatial_zones_boundary ON spatial_zones USING GIST(boundary);
+
+-- 9. Predator proximity threats and deterrent state
+CREATE TABLE IF NOT EXISTS predator_threats (
+    threat_id UUID PRIMARY KEY,
+    predator_track_id UUID NOT NULL,
+    predator_track_code VARCHAR(64) NOT NULL,
+    predator_class VARCHAR(32) NOT NULL,
+    nearest_livestock_id UUID NOT NULL,
+    nearest_livestock_code VARCHAR(64) NOT NULL,
+    distance_meters DOUBLE PRECISION NOT NULL,
+    threat_level VARCHAR(32) NOT NULL,
+    headline TEXT NOT NULL,
+    deterrent_activated BOOLEAN NOT NULL DEFAULT FALSE,
+    deterrent_type VARCHAR(64),
+    event_timestamp TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_predator_threats_predator ON predator_threats(predator_track_id);
+
+-- 10. Snapshot metadata cache for VLM inspection
+CREATE TABLE IF NOT EXISTS vlm_snapshots (
+    snapshot_id UUID PRIMARY KEY,
+    sensor_id UUID NOT NULL,
+    camera_name VARCHAR(128) NOT NULL,
+    captured_at TIMESTAMPTZ NOT NULL,
+    image_url TEXT NOT NULL,
+    entity_class VARCHAR(32) NOT NULL,
+    confidence DOUBLE PRECISION NOT NULL,
+    bounding_boxes JSONB NOT NULL DEFAULT '[]'::jsonb,
+    vlm_analyzed BOOLEAN NOT NULL DEFAULT FALSE,
+    track_id UUID
+);
+CREATE INDEX IF NOT EXISTS idx_vlm_snapshots_sensor_time ON vlm_snapshots(sensor_id, captured_at DESC);

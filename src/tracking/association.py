@@ -22,7 +22,7 @@ from src.tracking.constants import (
     SIMILAR_CLASS_PROB,
     TAU_ASSOCIATE,
 )
-from src.tracking.gating import evaluate_spatiotemporal_gate
+from src.tracking.gating import GatingResult, evaluate_spatiotemporal_gate
 from src.tracking.isochrone import (
     build_local_friction_window,
     compute_reachability_geojson,
@@ -109,24 +109,29 @@ def compute_association_score(
     friction_grid: np.ndarray,
     grid_center_lon: float,
     grid_center_lat: float,
+    *,
+    gate: Optional[GatingResult] = None,
+    p_class: Optional[float] = None,
 ) -> Tuple[float, bool]:
     """Return (P(class) * P(spatial), passed_gating) bounded in [0.0, 1.0]."""
-    gate = evaluate_spatiotemporal_gate(
-        track.last_lon,
-        track.last_lat,
-        track.last_detected_at,
-        detection.detection_lon,
-        detection.detection_lat,
-        detection.detection_time,
-        detection.object_class,
-    )
+    if gate is None:
+        gate = evaluate_spatiotemporal_gate(
+            track.last_lon,
+            track.last_lat,
+            track.last_detected_at,
+            detection.detection_lon,
+            detection.detection_lat,
+            detection.detection_time,
+            detection.object_class,
+        )
     if not gate.reachable:
         return 0.0, False
 
-    p_class = class_association_probability(
-        detection.object_class,
-        track.object_class,
-    )
+    if p_class is None:
+        p_class = class_association_probability(
+            detection.object_class,
+            track.object_class,
+        )
     if p_class <= 0.0:
         return 0.0, True
 
@@ -324,7 +329,13 @@ class TrackAssociator:
                     )
 
                 score, gated = compute_association_score(
-                    detection, track, friction, center_lon, center_lat
+                    detection,
+                    track,
+                    friction,
+                    center_lon,
+                    center_lat,
+                    gate=gate,
+                    p_class=p_class,
                 )
                 if gated and score > best_score:
                     best_score = score

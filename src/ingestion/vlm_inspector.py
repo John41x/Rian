@@ -52,6 +52,7 @@ class SnapshotRecord(BaseModel):
     confidence: float
     bounding_boxes: List[BoundingBoxOverlay]
     vlm_analyzed: bool = False
+    track_id: Optional[UUID] = None
 
 
 class VlmInspectionReport(BaseModel):
@@ -85,10 +86,50 @@ class VlmForensicInspector:
         root = storage_root or settings.STORAGE_ROOT
         self._storage_root = Path(root) / "vlm_inspector"
         self._storage_root.mkdir(parents=True, exist_ok=True)
+        self._index_path = self._storage_root / "index.json"
         self._snapshots: Dict[UUID, SnapshotRecord] = {}
         self._image_bytes: Dict[UUID, bytes] = {}
         self._camera_index: Dict[UUID, List[UUID]] = {}
         self._track_latest: Dict[UUID, UUID] = {}
+        self._load_index()
+
+    def _load_index(self) -> None:
+        if not self._index_path.is_file():
+            return
+        try:
+            raw = json.loads(self._index_path.read_text(encoding="utf-8"))
+            for item in raw.get("snapshots", []):
+                rec = SnapshotRecord.model_validate(item)
+                self._snapshots[rec.snapshot_id] = rec
+                cam_list = self._camera_index.setdefault(rec.sensor_id, [])
+                if rec.snapshot_id not in cam_list:
+                    cam_list.append(rec.snapshot_id)
+                if rec.track_id is not None:
+                    self._track_latest[rec.track_id] = rec.snapshot_id
+            for cam_id, sids in list(self._camera_index.items()):
+                sids.sort(
+                    key=lambda sid: (
+                        self._snapshots[sid].timestamp,
+                        str(sid),
+                    ),
+                    reverse=True,
+                )
+                self._camera_index[cam_id] = sids[:50]
+        except Exception as exc:
+            logger.debug("Snapshot index load skipped: %s", exc)
+
+    def _save_index(self) -> None:
+        try:
+            payload = {
+                "snapshots": [
+                    rec.model_dump(mode="json") for rec in self._snapshots.values()
+                ]
+            }
+            tmp = self._index_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(payload), encoding="utf-8")
+            tmp.replace(self._index_path)
+        except Exception as exc:
+            logger.debug("Snapshot index save skipped: %s", exc)
 
     def _image_path(self, snapshot_id: UUID) -> Path:
         return self._storage_root / f"{snapshot_id}.jpg"
@@ -138,6 +179,7 @@ class VlmForensicInspector:
         if track_id is not None:
             self._track_latest[track_id] = sid
 
+        self._save_index()
         return record
 
     def get_snapshot(self, snapshot_id: UUID) -> Optional[SnapshotRecord]:
@@ -178,7 +220,10 @@ class VlmForensicInspector:
     def link_track_snapshot(self, track_id: UUID, snapshot_id: UUID) -> None:
         self._track_latest[track_id] = snapshot_id
         if snapshot_id in self._snapshots:
-            self._snapshots[snapshot_id].track_id = track_id
+            self._snapshots[snapshot_id] = self._snapshots[snapshot_id].model_copy(
+                update={"track_id": track_id}
+            )
+            self._save_index()
 
     def get_track_snapshot(self, track_id: UUID) -> Optional[SnapshotRecord]:
         sid = self._track_latest.get(track_id)
@@ -328,6 +373,7 @@ class VlmForensicInspector:
             report = self._local_forensic_report(record)
 
         self._snapshots[snapshot_id] = record.model_copy(update={"vlm_analyzed": True})
+        self._save_index()
         return report
 
 

@@ -59,7 +59,7 @@ class RianEngine:
         self.spatial = spatial_service or SpatialService()
         self.inference = inference or YOLOInferenceProcessor()
         self.alerter = alerter or TwilioAlerter()
-        self.cot_broadcaster = CotBroadcaster(mock_mode=True)
+        self.cot_broadcaster = CotBroadcaster(mock_mode=settings.COT_MOCK_MODE)
         self.interceptor_position_provider = interceptor_position_provider
         self.cop_broadcast = cop_broadcast
 

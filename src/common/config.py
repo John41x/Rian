@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     TWILIO_FROM_NUMBER: str = "+15555555555"
     DISPATCH_PHONE_NUMBERS: str = "+15555555556"
 
+    # Cursor-on-Target (CoT) UDP broadcast
+    COT_MOCK_MODE: bool = True
+
     # Domain profile: ranch_livestock | industrial_terminal | critical_infrastructure
     OPERATION_PROFILE: str = "ranch_livestock"
 
