@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import List, Optional, Tuple, Dict, Any
 from enum import Enum
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field
 from uuid import UUID
 
 class EntityClass(str, Enum):

@@ -97,7 +97,7 @@ def benchmark_ingestion_mime_decode() -> float:
     return elapsed_ms
 
 
-def benchmark_yolo_reid_inference() -> float:
+def benchmark_yolo_inference() -> float:
     processor = YOLOInferenceProcessor(
         config=InferenceConfig(force_mock=True),
     )
@@ -124,7 +124,7 @@ def benchmark_intercept_routing() -> float:
 
 BENCHMARK_FUNCS: Dict[str, Tuple[str, Callable[[], float]]] = {
     "ingestion_mime": ("ingestion_decode", benchmark_ingestion_mime_decode),
-    "yolo_reid": ("yolo_reid_inference", benchmark_yolo_reid_inference),
+    "yolo_inference": ("yolo_inference", benchmark_yolo_inference),
     "isochrone_wavefront": ("isochrone_wavefront", benchmark_isochrone_wavefront),
     "intercept_routing": ("intercept_routing", benchmark_intercept_routing),
 }
@@ -230,10 +230,10 @@ def format_results_table(results: Sequence[BenchmarkResult]) -> str:
 def format_results_markdown(results: Sequence[BenchmarkResult]) -> str:
     ts = datetime.now(timezone.utc).isoformat()
     lines = [
-        f"# Rian SLA Benchmark Report",
-        f"",
+        "# Rian SLA Benchmark Report",
+        "",
         f"Generated: `{ts}` UTC",
-        f"",
+        "",
         "| Component | Budget (ms) | Mean | P50 | P95 | P99 | Status |",
         "| --- | ---: | ---: | ---: | ---: | ---: | --- |",
     ]

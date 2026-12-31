@@ -1,2 +1,7 @@
-[tool.vercel]
-entrypoint = "src.web:app"
+[project]
+name = "rian"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.ruff.lint]
+select = ["F", "E9"]

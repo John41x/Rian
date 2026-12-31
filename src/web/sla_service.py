@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_COMPONENT_BUDGETS_MS: Dict[str, float] = {
     "ingestion_decode": 50.0,
-    "yolo_reid_inference": 60.0,
+    "yolo_inference": 60.0,
     "isochrone_wavefront": 100.0,
     "intercept_routing": 50.0,
     "hotpath_end_to_end": 500.0,

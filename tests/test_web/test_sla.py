@@ -1,4 +1,4 @@
-"""SLA service, API, and benchmark harness tests (spec 12)."""
+"""SLA service, API, and benchmark harness tests."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from tools.benchmark import (
     benchmark_ingestion_mime_decode,
     benchmark_intercept_routing,
     benchmark_isochrone_wavefront,
-    benchmark_yolo_reid_inference,
+    benchmark_yolo_inference,
     format_results_table,
     run_all_benchmarks_efficient,
     run_micro_benchmark,
@@ -100,19 +100,19 @@ async def test_post_sla_record_endpoint():
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             post = await client.post(
                 "/api/v1/sla/record",
-                json={"component": "yolo_reid_inference", "latency_ms": 22.5},
+                json={"component": "yolo_inference", "latency_ms": 22.5},
             )
             assert post.status_code == 200
             summary = await client.get("/api/v1/sla/summary")
     assert summary.status_code == 200
-    metric = summary.json()["tier1_hotpath_sla"]["yolo_reid_inference"]
+    metric = summary.json()["tier1_hotpath_sla"]["yolo_inference"]
     assert metric["samples_count"] == 1
     assert metric["p50_ms"] == 22.5
 
 
 def test_benchmark_micro_functions_return_positive_latency():
     assert benchmark_ingestion_mime_decode() > 0.0
-    assert benchmark_yolo_reid_inference() > 0.0
+    assert benchmark_yolo_inference() > 0.0
     assert benchmark_isochrone_wavefront() > 0.0
     assert benchmark_intercept_routing() > 0.0
 

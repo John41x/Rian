@@ -1,21 +1,15 @@
 """
-Rian Autonomous Spatial State Engine.
+Rian spatial tracking and interception engine.
 
-Orchestrates the full event-driven lifecycle:
-  1. Edge Ingestion (aiosmtpd / HTTP Webhook)
-  2. YOLOv11 Computer Vision inference
-  3. Dynamic HMM Kinematic Track Association & Isochrone Wavefront Propagation
-  4. Real-time Chokepoint Interception & Tactical Route Optimization
-  5. Automated Twilio SMS/WhatsApp Directive Dispatch
-  6. Live Common Operating Picture (COP) SSE state broadcasting
+Coordinates camera ingestion (SMTP / HTTP webhook), YOLO11 detection,
+spatiotemporal track association, reachability isochrones, chokepoint
+interception routing, alert dispatch, and SSE dashboard updates.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
-from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 from uuid import UUID
 
@@ -26,17 +20,14 @@ from src.common.config import settings
 from src.common.database import async_session_factory
 from src.common.schemas import (
     DetectionEventProcessed,
-    EntityClass,
     PointLonLat,
-    TacticalDirective,
     TrackState,
     TrackStatus,
 )
-from src.dispatch.alerter import AlertResult, TwilioAlerter
+from src.dispatch.alerter import TwilioAlerter
 from src.dispatch.cot_emitter import CotBroadcaster
 from src.dispatch.interception import InterceptionSolver
 from src.ingestion.inference import YOLOInferenceProcessor
-from src.ingestion.queue import get_ingestion_queue
 from src.ingestion.service import IngestionService
 from src.ingestion.smtp_server import SMTPIngestionController
 from src.spatial.service import SpatialService
@@ -275,7 +266,7 @@ class RianEngine:
             elapsed_ms = (time.perf_counter() - hotpath_start) * 1000.0
             get_sla_service().record_latency("hotpath_end_to_end", elapsed_ms)
             get_sla_service().record_latency(
-                "yolo_reid_inference", float(event.processed_latency_ms)
+                "yolo_inference", float(event.processed_latency_ms)
             )
         except Exception:
             logger.debug("SLA latency recording failed", exc_info=True)
