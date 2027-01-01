@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <title>Rian — Operations Map</title>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="rian-api-url" content="" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
@@ -613,8 +614,11 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    const API_BASE = (window.location.origin.includes('vercel.app') || window.location.protocol === 'file:')
-      ? (localStorage.getItem('RIAN_BACKEND_URL') || 'http://localhost:8000')
+    // Empty when FastAPI serves this page (same origin). scripts/build-web.mjs fills it in for static hosting.
+    const CONFIGURED_API_URL = document.querySelector('meta[name="rian-api-url"]').content
+      || (window.location.protocol === 'file:' ? 'http://localhost:8000' : '');
+    const API_BASE = CONFIGURED_API_URL
+      ? (localStorage.getItem('RIAN_BACKEND_URL') || CONFIGURED_API_URL)
       : '';
 
     const AUTH_TOKEN_KEY = 'rian_access_token';
@@ -1311,7 +1315,7 @@
     }
 
     function promptApiUrl() {
-      const current = localStorage.getItem('RIAN_BACKEND_URL') || (window.location.origin.includes('vercel.app') ? 'http://localhost:8000' : window.location.origin);
+      const current = API_BASE || window.location.origin;
       const next = prompt('Enter Rian Engine Backend URL (e.g. http://localhost:8000 or https://your-domain.com):', current);
       if (next !== null) {
         localStorage.setItem('RIAN_BACKEND_URL', next.replace(/\/$/, ''));

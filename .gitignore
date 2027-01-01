@@ -29,3 +29,7 @@ docker-data/
 
 # External References
 external_references/
+
+# Web build output
+/dist/
+/.amplify/
