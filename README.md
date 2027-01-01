@@ -54,6 +54,17 @@ docker compose exec app python -m src.main init-db
 
 Open `http://localhost:8000/cop` and sign in with `FIRST_SUPERUSER` / `FIRST_SUPERUSER_PASSWORD` from `.env`.
 
+## Dashboard Hosting (AWS Amplify)
+
+The dashboard is hosted as a static site on Amplify; the FastAPI service is not hosted yet. Settings live in `amplify.jsonc`.
+
+- Pushes to `amplify-hosting` deploy to the preview environment.
+- Production is manual: `aws amplifygen3 deploy --env production`.
+- `RIAN_API_URL` sets the backend the dashboard calls and is read at build time (default `http://localhost:8000`). Set it with `aws amplifygen3 var set RIAN_API_URL <url> --env preview`, then redeploy.
+- The backend must list the dashboard's origin in `CORS_ORIGINS`.
+
+To build it locally: `RIAN_API_URL=http://localhost:8000 node scripts/build-web.mjs` (output in `dist/`).
+
 ## Local Development (Without App Container)
 
 ```bash
