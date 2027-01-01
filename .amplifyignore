@@ -1,0 +1,7 @@
+# Only the dashboard is hosted on Amplify; keep the Python service out of the upload
+/src/
+/tests/
+/tools/
+/data/
+/HANDOFF.md
+*.pt

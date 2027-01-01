@@ -1,0 +1,15 @@
+{
+  "name": "rian",
+  "deploy": {
+    "install": "true",
+    "build": "node scripts/build-web.mjs",
+    "output_directory": "dist"
+  },
+  "routes": {
+    "/cop": { "to": "/index.html" }
+  },
+  "env": {
+    "production": {},
+    "preview": {}
+  }
+}
