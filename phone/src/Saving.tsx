@@ -11,9 +11,10 @@ interface Props {
   onOpen: () => void;
   /** In a search, which goes on being recorded meanwhile. */
   recording: boolean;
+  onFound?: () => void;
 }
 
-export function Saving({ trail, onBack, onOpen, recording }: Props) {
+export function Saving({ trail, onBack, onOpen, recording, onFound }: Props) {
   const { colors } = useLook();
   const [percent, setPercent] = useState(0);
   const [state, setState] = useState<"saving" | "failed" | "ready">("saving");
@@ -66,6 +67,7 @@ export function Saving({ trail, onBack, onOpen, recording }: Props) {
       <View style={{ padding: 20 }}>
         {state === "failed" && <Button label="Try again" kind="go" onPress={save} />}
         {state === "ready" && <Button label="Open the map" kind="go" onPress={onOpen} />}
+        {onFound && <Button label="I found them" onPress={onFound} style={{ marginTop: 24 }} />}
       </View>
     </View>
   );

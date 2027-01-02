@@ -4,22 +4,30 @@ import {
 import { useNetworkState } from "expo-network";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BackHandler, Linking, Pressable, ScrollView, Text, useWindowDimensions, View, type NativeSyntheticEvent,
+  BackHandler, ScrollView, useWindowDimensions, View, type NativeSyntheticEvent,
 } from "react-native";
 
 import { updatePack } from "./api";
 import { extraMegabytes, MIN_CAMERA_ZOOM, saveTrail } from "./download";
-import { ago, circle, metresToLine } from "./geo";
+import { position } from "./duty";
+import { ago, metresToLine } from "./geo";
+import { headline } from "./headline";
+import { Credits, EMPTY, LocationWords, Position, STALE_MS } from "./MapParts";
 import { byZoom, mapStyle } from "./mapStyle";
+import { CantGo, FoundAction, MainAction } from "./SearchActions";
+import { AreaLayer, TeamLayers } from "./SearchLayers";
 import { SearchPanel } from "./SearchPanel";
+import { reportStatus, SearchWords } from "./SearchWords";
 import { SectionPanel } from "./SectionPanel";
 import { readBase, readPack, readSaved, sameBox, writeSaved, type LngLat, type Pack, type SectionProperties,
   type TrailInfo } from "./storage";
 import { Button, T, useLook } from "./theme";
-import { useLocation, type Fix, type Permission } from "./useLocation";
-import { useSearch } from "./useSearch";
+import { useDuty } from "./useDuty";
+import { useFraming } from "./useFraming";
+import { useLocation } from "./useLocation";
+import { useNow } from "./useNow";
+import { trackStatus, useSearch } from "./useSearch";
 
-const STALE_MS = 30_000;
 // A bigger map costing more than this is fetched only when asked for.
 const ASK_OVER_MB = 3;
 
@@ -28,27 +36,22 @@ interface Props {
   onBack: () => void;
   /** Fetch the whole map, when what was saved can't be read. */
   onSave: () => void;
+  /** "I found them", or its coordinates again. */
+  onFound: () => void;
 }
 
-/** The current time, so that ages on screen keep up. */
-function useNow() {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 10_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
-
-export function MapScreen({ trail, onBack, onSave }: Props) {
+export function MapScreen({ trail, onBack, onSave, onFound }: Props) {
   const { look, colors, toggle, setPlace } = useLook();
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, height } = useWindowDimensions();
   const { isConnected } = useNetworkState();
   const [pack, setPack] = useState<Pack | null>(() => readPack(trail.slug));
   const [base, setBase] = useState(() => readBase(trail.slug));
   // The megabytes still to fetch for a bigger map, and how far that has got.
   const [more, setMore] = useState<{ size: number; percent: number | null } | null>(null);
-  const { session, recording, line } = useSearch(trail.slug);
+  const { session, recording, lines } = useSearch(trail.slug);
+  const view = useDuty(session);
+  const [ready, setReady] = useState(false);
+  const [mapHeight, setMapHeight] = useState(0);
   const [asking, setAsking] = useState(false);
   const [selected, setSelected] = useState<GeoJSON.Feature<GeoJSON.LineString, SectionProperties> | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -56,7 +59,8 @@ export function MapScreen({ trail, onBack, onSave }: Props) {
   const map = useRef<MapRef>(null);
   const { permission, fix, request } = useLocation();
   const [notNow, setNotNow] = useState(false);
-  const now = useNow();
+  // So that "Undo" goes when it can no longer be done.
+  const now = useNow(Math.max(0, ...(view?.said.map((r) => r.hold_until) ?? [])));
 
   useEffect(() => {
     if (pack) setPlace({ lat: pack.lat, lon: pack.lon });
@@ -102,14 +106,53 @@ export function MapScreen({ trail, onBack, onSave }: Props) {
     return () => back.remove();
   }, [selected, recording, onBack]);
 
+  const area = recording ? view?.duty.area ?? null : null;
+  const found = recording ? view?.team.found ?? null : null;
+  const place = found && found.lat !== null && found.lon !== null ? [found.lon, found.lat] : null;
+  const open = view?.phase !== "waiting" ? area : null;
+  useFraming({
+    camera, box: pack?.bbox, height: ready ? mapHeight : 0, you: session && position(session.rescuer, fix),
+    // An area to go to comes before where someone was found.
+    target: open ? open.id : place ? `found:${place}` : "",
+    shape: open ? open.geometry : place ? { type: "LineString", coordinates: [place] } : null,
+  });
+
   const style = useMemo(() => base && pack && mapStyle(base, pack, look, fontScale), [base, pack, look, fontScale]);
+
+  const online = isConnected !== false && !session?.failed;
+  const searching = recording && view ? view : null;
+  // At the larger font sizes "I can't go" scrolls with the words, to leave them room.
+  const roomy = fontScale <= 1.3;
+  const title = searching ? headline(searching, fix, now) : null;
+  const status = searching
+    ? reportStatus(searching, online, now) ?? trackStatus(session!, permission, isConnected !== false, now) : null;
+  const statusLine = status && (
+    <T size={15} strong accessibilityLiveRegion="polite" color={status.warn ? colors.warn : colors.ink}>{status.text}</T>
+  );
+  const links = (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
+      <Button label={look === "day" ? "Night" : "Day"} kind="link" onPress={toggle}
+        hint={`Switches to the ${look === "day" ? "night" : "day"} look`} />
+      <Button label="Trails" kind="link" onPress={onBack} hint="Back to the list of trails" />
+      {searching && <Button label="Leave search" kind="link" onPress={() => { setSelected(null); setAsking(true); }} />}
+    </View>
+  );
 
   if (!pack || !style) {
     return (
       <View style={{ flex: 1, padding: 20, gap: 16, justifyContent: "center" }}>
         <T>This trail's saved map couldn't be read. Save it again while you have signal.</T>
-        {session && <SearchPanel session={session} permission={permission} now={now} asking={asking} setAsking={setAsking} />}
-        <Button label="Save the map" kind="go" onPress={onSave} />
+        {session && <SearchPanel session={session} asking={asking} setAsking={setAsking} />}
+        {recording && view && !asking && (
+          <>
+            <T size={24} strong>{headline(view, fix, now).title}</T>
+            <SearchWords view={view} fix={fix} now={now} online={online} />
+            <MainAction view={view} fix={fix} onFound={onFound} />
+            <CantGo view={view} fix={fix} />
+            <FoundAction view={view} onFound={onFound} />
+          </>
+        )}
+        <Button label="Save the map" kind={recording ? "plain" : "go"} onPress={onSave} />
         <Button label="Back to trails" onPress={onBack} />
         {recording && !asking && <Button label="Leave search" onPress={() => setAsking(true)} />}
       </View>
@@ -148,13 +191,19 @@ export function MapScreen({ trail, onBack, onSave }: Props) {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 20, paddingRight: 8, paddingVertical: 4, gap: 4 }}>
-        <T size={24} strong accessibilityRole="header" style={{ flex: 1 }}>{pack.name}</T>
-        <Button label={look === "day" ? "Night" : "Day"} kind="link" onPress={toggle}
-          hint={`Switches to the ${look === "day" ? "night" : "day"} look`} />
-        <Button label="Trails" kind="link" onPress={onBack} hint="Back to the list of trails" />
-      </View>
-      {isConnected === false && saved && (
+      {title ? (
+        <View accessibilityLiveRegion="polite" style={{ paddingHorizontal: 20, paddingVertical: 8, gap: 2 }}>
+          <T size={24} strong accessibilityRole="header" maxFontSizeMultiplier={1.6}>{title.title}</T>
+          {title.sub && <T size={20} maxFontSizeMultiplier={1.6}>{title.sub}</T>}
+        </View>
+      ) : (
+        <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 20, paddingRight: 8, paddingVertical: 4 }}>
+          <T size={24} strong accessibilityRole="header" style={{ flex: 1 }}>{pack.name}</T>
+          {links}
+        </View>
+      )}
+      {/* In a search the status line says it, so that it is said once. */}
+      {!searching && isConnected === false && saved && (
         <View accessibilityLiveRegion="polite" style={{ paddingHorizontal: 20, paddingBottom: 8 }}>
           <T size={15}>
             <T size={15} strong color={colors.warn}>No signal. </T>
@@ -163,7 +212,9 @@ export function MapScreen({ trail, onBack, onSave }: Props) {
         </View>
       )}
 
-      <View style={{ flex: 1, minHeight: 120 }}>
+      {/* At least a third of the screen at the usual font size. */}
+      <View style={{ flex: 1, minHeight: roomy ? height / 3 : 140 }}
+        onLayout={(event) => setMapHeight(Math.round(event.nativeEvent.layout.height))}>
         <Map
           ref={map}
           style={{ flex: 1, backgroundColor: colors.paper }}
@@ -173,6 +224,7 @@ export function MapScreen({ trail, onBack, onSave }: Props) {
           touchPitch={false}
           attribution={false} // MapLibre's own button is too small; ours is below
           onPress={() => setSelected(null)}
+          onDidFinishLoadingMap={() => setReady(true)}
         >
           <Camera ref={camera} minZoom={MIN_CAMERA_ZOOM} maxZoom={17} maxBounds={pack.bbox}
             initialViewState={{ bounds: [west, south, east, north] }} />
@@ -182,31 +234,27 @@ export function MapScreen({ trail, onBack, onSave }: Props) {
           <GeoJSONSource id="taps" data={pack.sections} onPress={press} hitbox={{ top: 24, bottom: 24, left: 24, right: 24 }}>
             <Layer id="taps" type="line" paint={{ "line-width": 16, "line-opacity": 0.01 }} />
           </GeoJSONSource>
+          <AreaLayer area={open} />
           <GeoJSONSource id="selected" data={selected ?? EMPTY}>
             <Layer id="selected-edge" type="line" layout={{ "line-cap": "round" }}
               paint={{ "line-color": colors.paper, "line-width": byZoom(10) }} />
             <Layer id="selected" type="line" layout={{ "line-cap": "round" }}
               paint={{ "line-color": colors.focus, "line-width": byZoom(6) }} />
           </GeoJSONSource>
-          {line.length > 1 && (
-            <GeoJSONSource id="track" data={{ type: "LineString", coordinates: line }}>
+          {lines.length > 0 && (
+            <GeoJSONSource id="track" data={{ type: "MultiLineString", coordinates: lines }}>
               <Layer id="track" type="line" layout={{ "line-cap": "round", "line-join": "round" }}
                 paint={{ "line-color": colors.focus, "line-width": 4, "line-opacity": 0.8 }} />
             </GeoJSONSource>
           )}
+          {searching && <TeamLayers team={searching.team} now={now} />}
           <Position fix={fix} stale={!!fix && now - fix.at > STALE_MS} />
         </Map>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Map credits"
-          onPress={() => void map.current?.showAttribution()}
-          style={{ position: "absolute", top: 4, right: 4, width: 48, height: 48, alignItems: "center", justifyContent: "center" }}
-        >
-          <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: colors.muted,
-            backgroundColor: colors.paper, alignItems: "center", justifyContent: "center" }}>
-            <Text allowFontScaling={false} style={{ fontFamily: "Inter", fontWeight: "600", fontSize: 13, lineHeight: 16, color: colors.muted }}>i</Text>
-          </View>
-        </Pressable>
+        <Credits onPress={() => void map.current?.showAttribution()} />
+        {searching && (
+          <Button label="Center on me" onPress={centre}
+            style={{ position: "absolute", left: 8, bottom: 8, minHeight: 48, backgroundColor: colors.paper }} />
+        )}
       </View>
 
       <ScrollView
@@ -224,102 +272,32 @@ export function MapScreen({ trail, onBack, onSave }: Props) {
         )}
         {selected && <SectionPanel section={selected.properties} onClose={() => setSelected(null)} />}
         {/* In the scrolling part, which has room for "Leave this search?" at any font size. */}
-        {session && <SearchPanel session={session} permission={permission} now={now} asking={asking} setAsking={setAsking} />}
+        {session && <SearchPanel session={session} asking={asking} setAsking={setAsking} />}
+        {searching && !selected && !asking && <SearchWords view={searching} fix={fix} now={now} online={online} />}
         {!selected && !asking && (
           <LocationWords permission={permission} fix={fix} now={now} notice={notice} searching={!!session}
             notNow={notNow} onAllow={request} onNotNow={() => setNotNow(true)} />
         )}
+        {searching && !asking && (
+          <>
+            {statusLine}
+            {!roomy && <CantGo view={searching} fix={fix} />}
+            {links}
+          </>
+        )}
       </ScrollView>
-      {!(permission === "ask" && !notNow && !session) && !asking && (
-        <View style={{ paddingHorizontal: 20, paddingBottom: 16, paddingTop: 4, gap: 8 }}>
+      {searching ? (
+        <View style={{ paddingHorizontal: 20, paddingBottom: 12, paddingTop: 8, gap: 8 }}>
+          {/* Only "I found them" stays while asking about leaving: the question has its own buttons. */}
+          {!asking && <MainAction view={searching} fix={fix} onFound={onFound} />}
+          {!asking && roomy && <CantGo view={searching} fix={fix} />}
+          <FoundAction view={searching} onFound={onFound} />
+        </View>
+      ) : !(permission === "ask" && !notNow && !session) && !asking && (
+        <View style={{ paddingHorizontal: 20, paddingBottom: 16, paddingTop: 4 }}>
           <Button label="Center on me" kind="go" onPress={permission === "ask" ? () => setNotNow(false) : centre} />
-          {recording && <Button label="Leave search" onPress={() => { setSelected(null); setAsking(true); }} />}
         </View>
       )}
     </View>
-  );
-}
-
-const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
-
-/** The dot and the ring the phone is sure of. Grey once the position is old. */
-function Position({ fix, stale }: { fix: Fix | null; stale: boolean }) {
-  const { colors } = useLook();
-  const data = useMemo((): GeoJSON.FeatureCollection => (fix ? {
-    type: "FeatureCollection",
-    features: [
-      { type: "Feature", properties: {}, geometry: circle([fix.lon, fix.lat], fix.accuracy) },
-      { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [fix.lon, fix.lat] } },
-    ],
-  } : EMPTY), [fix]);
-  const colour = stale ? colors.muted : colors.focus;
-  const ring = ["==", ["geometry-type"], "Polygon"] as never;
-  return (
-    <GeoJSONSource id="me" data={data}>
-      <Layer id="me-ring" type="fill" filter={ring} paint={{ "fill-color": colour, "fill-opacity": 0.18 }} />
-      <Layer id="me-ring-edge" type="line" filter={ring} paint={{ "line-color": colour, "line-width": 1.5 }} />
-      <Layer id="me-dot" type="circle" filter={["==", ["geometry-type"], "Point"] as never}
-        paint={{ "circle-color": colour, "circle-radius": 9, "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 3 }} />
-    </GeoJSONSource>
-  );
-}
-
-interface WordsProps {
-  permission: Permission;
-  fix: Fix | null;
-  now: number;
-  notice: string | null;
-  notNow: boolean;
-  /** In a search the track's status line says what's wrong, and this only how to fix it. */
-  searching: boolean;
-  onAllow: () => void;
-  onNotNow: () => void;
-}
-
-/** One short thing about where you are, above the main button. */
-function LocationWords({ permission, fix, now, notice, searching, notNow, onAllow, onNotNow }: WordsProps) {
-  const { colors } = useLook();
-  if (searching) {
-    if (notice) return <T accessibilityLiveRegion="polite" color={colors.warn} strong>{notice}</T>;
-    if (permission === "ask") return <Button label="Allow location" onPress={onAllow} />;
-    if (permission === "denied" || permission === "rough") {
-      return <Button label="Open Settings" onPress={() => void Linking.openSettings()} />;
-    }
-    return null;
-  }
-  if (permission === "ask" && !notNow) {
-    return (
-      <>
-        <T size={20}>Rian uses your location to show where you are on the map.</T>
-        <Button label="Continue" kind="go" onPress={onAllow} />
-        <Button label="Not now" onPress={onNotNow} />
-      </>
-    );
-  }
-  if (permission === "denied") {
-    return (
-      <>
-        <T>Location is off for Rian. To see where you are, open Settings, then Permissions, then Location.</T>
-        <Button label="Open Settings" onPress={() => void Linking.openSettings()} />
-      </>
-    );
-  }
-  if (permission === "rough") {
-    return (
-      <>
-        <T color={colors.warn} strong>Your position is only rough. In Settings, turn on precise location for Rian.</T>
-        <Button label="Open Settings" onPress={() => void Linking.openSettings()} />
-      </>
-    );
-  }
-  if (permission === "off") return <T>Turn on Location in your phone's quick settings to see where you are.</T>;
-  if (notice) return <T accessibilityLiveRegion="polite" color={colors.warn} strong>{notice}</T>;
-  if (permission !== "granted") return <T size={15} color={colors.muted}>Tap a trail for details.</T>;
-  if (!fix) return <T size={15} color={colors.muted}>Finding where you are…</T>;
-  const old = now - fix.at > STALE_MS;
-  return (
-    <T size={15} color={old ? colors.warn : colors.muted}>
-      {old ? `Your position is from ${ago(now - fix.at)}.` : `Your position, to within ${Math.round(fix.accuracy)} m.`} Tap a trail for details.
-    </T>
   );
 }

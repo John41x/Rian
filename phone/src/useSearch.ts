@@ -6,11 +6,12 @@ import { useNetworkState } from "expo-network";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 
-import { activeSession, lastPointAt, shownSession, subscribe, track, type Session } from "./db";
+import { activeSession, lastPoint, shownSession, subscribe, track, type Session } from "./db";
 import { ago } from "./geo";
 import { startRecording, stopRecording } from "./recorder";
 import { flush } from "./sync";
 import type { Permission } from "./useLocation";
+import { walked } from "./walked";
 
 const TURN_MS = 15_000;
 
@@ -81,11 +82,11 @@ export function trackStatus(session: Session, permission: Permission, connected:
   if (startFailed) return { text: "Not recording. Close Rian and open it again.", warn: true };
   const sent = session.last_sent === null ? null : ago(now - session.last_sent);
   const lastSent = sent ? `Last sent ${sent}.` : "Nothing sent yet.";
-  if (session.failed) {
+  if (session.failed || !connected) {
     const why = connected ? "Can't reach the service." : "No signal.";
     return { text: `${why} Your track is being saved. ${lastSent}`, warn: true };
   }
-  const point = lastPointAt(session.rescuer);
+  const point = lastPoint(session.rescuer)?.at ?? null;
   if (point === null || now - point > 45_000) {
     return { text: `Waiting for a good GPS fix. ${lastSent}`, warn: true };
   }
@@ -97,10 +98,11 @@ export function useSearch(slug: string) {
   const stored = useStored();
   const shown = shownSession();
   const session = shown?.slug === slug ? shown : null;
-  const [line, setLine] = useState<[number, number][]>([]);
+  const [lines, setLines] = useState<[number, number][][]>([]);
   const recording = !!session && !session.left_at && !session.ended;
   useEffect(() => {
-    setLine(recording ? track(session.rescuer) : []);
+    // A line needs two points.
+    setLines(recording ? walked(track(session.rescuer)).filter((line) => line.length > 1) : []);
   }, [stored, recording, session?.rescuer]);
-  return { session, recording, line };
+  return { session, recording, lines };
 }
