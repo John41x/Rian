@@ -36,7 +36,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         }],
       },
     }],
-    ["expo-location", { isAndroidBackgroundLocationEnabled: false }],
+    // Records with the screen locked from a foreground service started while the app is open,
+    // so it never asks for location "all the time".
+    ["expo-location", {
+      isAndroidBackgroundLocationEnabled: false,
+      isAndroidForegroundServiceEnabled: true,
+      androidForegroundServiceIcon: "./assets/notification.png",
+    }],
+    "expo-secure-store",
     ["expo-splash-screen", { backgroundColor: "#1B352C", image: "./assets/adaptive.png", imageWidth: 200 }],
     "@maplibre/maplibre-react-native",
   ],
