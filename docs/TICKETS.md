@@ -20,14 +20,14 @@ before the next one starts.
 | | Ticket | You can see | Status |
 | --- | --- | --- | --- |
 | T-05 | Split trails into sections, store in PostGIS | Tap any stretch of trail | done |
-| T-06 | Chance per section, with reasons | Enter a last-seen point and the map colours in | todo |
-| T-07 | Score against real lost-hiker cases | Scorecard next to plain circles | doing |
+| T-06 | Chance per section, with reasons | Enter a last-seen point and the map colours in | doing |
+| T-07 | Score against real lost-hiker cases | Scorecard next to plain circles | done |
 
 ## Rescuer app
 
 | | Ticket | You can see | Status |
 | --- | --- | --- | --- |
-| T-08 | Android app with offline map | Opens in airplane mode | doing |
+| T-08 | Android app with offline map | Opens in airplane mode | review |
 | T-09 | Join by code, record GPS with the screen locked | Track survives losing signal | todo |
 | T-10 | Teammates and assigned sections | Three virtual phones on one map | todo |
 | T-11 | Searched ground lowers the chance | Walk a section, others rise | todo |
