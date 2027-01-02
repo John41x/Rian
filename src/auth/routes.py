@@ -95,6 +95,6 @@ async def admin_delete_user(user_id: UUID, session: Session, _: Admin) -> None:
         deleted = await delete_user(session, user_id)
     except IntegrityError:
         raise HTTPException(status.HTTP_409_CONFLICT,
-                            "This person has logged incidents, so their account is kept")
+                            "This person has logged incidents or started searches, so their account is kept")
     if not deleted:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")

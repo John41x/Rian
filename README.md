@@ -16,6 +16,10 @@ check next. The first map is Cathedral Rock in Sedona.
 - An incident log: a signed-in person records what was reported, where and when. Everyone
   signed in sees it on the map and in a list, refreshed every 15 seconds. A user who has
   logged incidents can't be deleted.
+- A search: a leader enters who is missing and where and when they were last seen. Each area
+  then shows its chance, the reasons for it, and its place in the search order. The map
+  reaches about 5 km each way, and the chance that they are beyond it is shown too. See
+  [how accurate this is](docs/ACCURACY.md).
 - An Android app for rescuers (`phone/`): save a trail while there is signal, then see the map,
   contours, trail sections and your own position with none. Day and night looks follow the sun.
 - Building blocks for later tickets: walking time over terrain, and reading photos from a

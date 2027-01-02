@@ -38,3 +38,43 @@ CREATE TABLE IF NOT EXISTS sections (
     active BOOLEAN NOT NULL DEFAULT TRUE,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- A search keeps its own areas and grid, so a change to the map can't move a running search.
+CREATE TABLE IF NOT EXISTS searches (
+    id UUID PRIMARY KEY,  -- made by the sender, like an incident's
+    trail VARCHAR(64) NOT NULL,
+    description TEXT NOT NULL,
+    seen_at TIMESTAMPTZ NOT NULL,
+    seen_location geometry(Point, 4326) NOT NULL,
+    seen_on_trail BOOLEAN NOT NULL,
+    started_by UUID NOT NULL REFERENCES users (id),
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    join_code VARCHAR(8) NOT NULL,
+    ended_at TIMESTAMPTZ,
+    grid JSONB NOT NULL,  -- where its cells are
+    cells BYTEA NOT NULL,  -- the area of each cell and its distance to a trail, compressed
+    outside_start DOUBLE PRECISION NOT NULL,  -- the chance they are beyond the grid
+    outside_now DOUBLE PRECISION NOT NULL,
+    computed_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_search_per_trail
+    ON searches (trail) WHERE ended_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS open_join_codes ON searches (join_code) WHERE ended_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS search_areas (
+    search_id UUID NOT NULL REFERENCES searches (id) ON DELETE CASCADE,
+    id UUID NOT NULL,
+    position INTEGER NOT NULL,  -- its number in the search's cells
+    name TEXT NOT NULL,
+    kind VARCHAR(16) NOT NULL CHECK (kind IN ('trail', 'off_trail')),
+    geometry geometry(Geometry, 4326) NOT NULL,
+    official BOOLEAN,
+    length_m DOUBLE PRECISION,  -- of trail; null off trail
+    ground_m2 DOUBLE PRECISION NOT NULL,
+    hours DOUBLE PRECISION NOT NULL,
+    chance_start DOUBLE PRECISION NOT NULL,
+    chance_now DOUBLE PRECISION NOT NULL,
+    facts JSONB NOT NULL,
+    PRIMARY KEY (search_id, id)
+);
