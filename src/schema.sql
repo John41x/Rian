@@ -78,3 +78,28 @@ CREATE TABLE IF NOT EXISTS search_areas (
     facts JSONB NOT NULL,
     PRIMARY KEY (search_id, id)
 );
+
+-- Someone who joined a search with its code. No account: the token stands for them.
+CREATE TABLE IF NOT EXISTS rescuers (
+    id UUID PRIMARY KEY,  -- made by the phone, so that joining again can't add them twice
+    search_id UUID NOT NULL REFERENCES searches (id) ON DELETE CASCADE,
+    name VARCHAR(40) NOT NULL,
+    token_hash CHAR(64) NOT NULL UNIQUE,  -- SHA-256; the token itself is only on the phone
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    left_at TIMESTAMPTZ,
+    last_heard_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS rescuers_by_search ON rescuers (search_id);
+
+CREATE TABLE IF NOT EXISTS track_points (
+    rescuer_id UUID NOT NULL REFERENCES rescuers (id) ON DELETE CASCADE,
+    recorded_at TIMESTAMPTZ NOT NULL,  -- the GPS's time
+    location geometry(Point, 4326) NOT NULL,
+    accuracy_m DOUBLE PRECISION,
+    altitude_m DOUBLE PRECISION,
+    speed_ms DOUBLE PRECISION,
+    bearing DOUBLE PRECISION,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (rescuer_id, recorded_at)
+);
