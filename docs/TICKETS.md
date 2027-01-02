@@ -27,7 +27,7 @@ before the next one starts.
 
 | | Ticket | You can see | Status |
 | --- | --- | --- | --- |
-| T-08 | Android app with offline map | Opens in airplane mode | todo |
+| T-08 | Android app with offline map | Opens in airplane mode | doing |
 | T-09 | Join by code, record GPS with the screen locked | Track survives losing signal | todo |
 | T-10 | Teammates and assigned sections | Three virtual phones on one map | todo |
 | T-11 | Searched ground lowers the chance | Walk a section, others rise | todo |
