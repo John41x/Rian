@@ -10,3 +10,17 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TIMESTAMPTZ DEFAULT NOW(),
     last_login TIMESTAMPTZ
 );
+
+CREATE TABLE IF NOT EXISTS incidents (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    trail VARCHAR(64) NOT NULL,
+    report TEXT NOT NULL,
+    reported_by VARCHAR(80),
+    occurred_at TIMESTAMPTZ NOT NULL,
+    location geometry(Point, 4326) NOT NULL,
+    -- No cascade: a user with incidents can't be deleted, so who logged them survives.
+    logged_by UUID NOT NULL REFERENCES users (id),
+    logged_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS incidents_by_trail ON incidents (trail, occurred_at DESC, logged_at DESC);

@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, field_validator
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.auth.users import (
@@ -90,5 +91,10 @@ async def admin_create_user(body: UserCreateRequest, session: Session, _: Admin)
 
 @router.delete("/admin/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def admin_delete_user(user_id: UUID, session: Session, _: Admin) -> None:
-    if not await delete_user(session, user_id):
+    try:
+        deleted = await delete_user(session, user_id)
+    except IntegrityError:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "This person has logged incidents, so their account is kept")
+    if not deleted:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
