@@ -10,7 +10,7 @@ before the next one starts.
 | | Ticket | You can see | Status |
 | --- | --- | --- | --- |
 | T-01 | Spec and live data for Cathedral Rock | Pick the trail and watch each source load onto a map | done |
-| T-02 | Remove the old ranch app, keep the parts we reuse | Old version tagged, remaining tests pass | doing |
+| T-02 | Remove the old ranch app, keep the parts we reuse | Old version tagged, remaining tests pass | review |
 | T-03 | Incident log: the team records a report with time, place and who logged it | Log a report and see it listed and on the map | todo |
 | T-04 | Clickable designs for the phone and command map | Tap through a whole search | todo |
 
