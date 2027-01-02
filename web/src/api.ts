@@ -1,6 +1,6 @@
 // The API's shapes, and loading a trail's sources as they arrive.
 
-import type { Feature, FeatureCollection, Geometry } from "geojson";
+import type { Feature, FeatureCollection, Geometry, LineString } from "geojson";
 import { useEffect, useState } from "react";
 
 // Empty means the API serves this page itself. VITE_API_URL is set at build time.
@@ -27,6 +27,18 @@ export interface TrailProps {
   length_miles: number;
   ele?: number;
 }
+
+export interface SectionProps {
+  id: string;
+  name: string;
+  way_name: string | null;
+  official: boolean | null;
+  length_m: number;
+  // null where the section leaves the elevation map
+  climb_m: number | null;
+}
+
+export type Sections = FeatureCollection<LineString, SectionProps>;
 
 export interface SpotProps {
   date?: string;
@@ -111,4 +123,24 @@ export function useTrailLoad(trail: Trail | null) {
   }, [trail]);
 
   return { results, panelUp: done || isReady(results), lost };
+}
+
+// Without sections the map works as it did before them, so a failure is only an empty answer.
+export function useSections(trail: Trail | null, trailsLoaded: boolean) {
+  const [sections, setSections] = useState<Sections | null>(null);
+
+  useEffect(() => {
+    if (!trail || !trailsLoaded) return;
+    let gone = false;
+    fetch(`${API}/api/v1/trails/${encodeURIComponent(trail.slug)}/sections`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((found) => !gone && setSections(found))
+      .catch(() => {});
+    return () => {
+      gone = true;
+      setSections(null);
+    };
+  }, [trail, trailsLoaded]);
+
+  return sections;
 }

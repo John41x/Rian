@@ -1,15 +1,16 @@
 // Everything that touches the MapLibre map: layers, popups and incident pins.
 // React talks to it only through the controller that createMap returns.
 
-import type { Feature, Position } from "geojson";
+import type { Feature, LineString, Position } from "geojson";
 import type { GeoJSONSource, MapGeoJSONFeature, PointLike } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
-import type { Results, SourceKey, SpotProps, Trail, TrailProps } from "./api";
+import type { Results, SectionProps, Sections, SourceKey, SpotProps, Trail, TrailProps } from "./api";
 import { isWeb } from "./format";
 import { addOverlays, baseStyle, HIT_LAYERS, TRAIL_LAYERS, type TrailKind } from "./map-style";
 import type { Incident, Spot } from "./store";
 
 const FEET_PER_METRE = 3.28084;
+const METRES_PER_MILE = 1609.344;
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 export type Shown = Record<TrailKind, boolean>;
@@ -55,6 +56,32 @@ function trailBody(props: TrailProps, all: Feature[]) {
     el("div", `${miles.toFixed(miles < 0.1 ? 2 : 1)} miles`));
 }
 
+function sectionBody({ name, official, length_m, climb_m }: SectionProps) {
+  const miles = length_m / METRES_PER_MILE;
+  let status = official ? "On the official map" : "Not on the official map";
+  if (official === null || official === undefined) status = "Couldn't check the official map";
+  // MapLibre drops null properties, so an unknown climb arrives as undefined.
+  const climb = climb_m === null || climb_m === undefined
+    ? "Climb not known"
+    : `${Math.round(climb_m * FEET_PER_METRE).toLocaleString("en-US")} ft of climb`;
+  return el("div", undefined,
+    el("strong", name),
+    el("div", `${miles.toFixed(miles < 0.1 ? 2 : 1)} miles`),
+    el("div", climb),
+    el("div", status));
+}
+
+// How far a screen point is from a line drawn on the map.
+function pixelsFrom(map: maplibregl.Map, at: maplibregl.Point, line: Position[]) {
+  const points = line.map((p) => map.project([p[0], p[1]]));
+  return Math.min(...points.slice(1).map((b, i) => {
+    const a = points[i];
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    const share = Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(a.x + share * dx - at.x, a.y + share * dy - at.y);
+  }));
+}
+
 function spotBody(props: SpotProps) {
   const when = props.date
     ? new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", year: "numeric" })
@@ -84,6 +111,7 @@ export interface MapController {
   frame(trail: Trail): void;
   draw(results: Results, trail: Trail): void;
   setShown(shown: Shown): void;
+  setSections(sections: Sections): void;
   setMode(mode: Mode): void;
   visibleCentre(): Spot;
   setPins(incidents: Incident[], selected: string | null, onSelect: (id: string) => void): void;
@@ -122,6 +150,9 @@ export async function createMap(
   let shown: Shown = { official: true, informal: true, unknown: true, people: true };
   let mode: Mode = { name: "browse" };
   let trailFeatures: Feature[] = [];
+  let sectionFeatures: Sections["features"] = [];
+  // The trail drawn on top stays clickable whatever is toggled, and so do its sections.
+  let focusName: string | undefined;
   const drawn = new Map<SourceKey, unknown>();
 
   // --- Trail and spot popups ---
@@ -146,6 +177,26 @@ export async function createMap(
     return map.queryRenderedFeatures(point, { layers })[0];
   }
 
+  // The nearest section that is on show. At a junction several are under the pointer.
+  function sectionAt(point: maplibregl.Point) {
+    const near = map.queryRenderedFeatures(point, { layers: ["hit-sections"] }).flatMap((hit) => {
+      const section = sectionFeatures.find((f) => f.properties.id === hit.properties.id);
+      if (!section) return [];
+      const { official, way_name } = section.properties;
+      const kind = official === true ? "official" : official === false ? "informal" : "unknown";
+      if (!shown[kind] && !(focusName && way_name === focusName)) return [];
+      return [{ section, away: pixelsFrom(map, point, section.geometry.coordinates) }];
+    });
+    return near.sort((a, b) => a.away - b.away)[0]?.section;
+  }
+
+  function highlight(line: LineString | null) {
+    map.getSource<GeoJSONSource>("section-selected")!.setData({
+      type: "FeatureCollection",
+      features: line ? [{ type: "Feature", properties: {}, geometry: line }] : [],
+    });
+  }
+
   function showPopup(feature: MapGeoJSONFeature, at: maplibregl.LngLat) {
     const body = feature.layer.id === "spots"
       ? spotBody(feature.properties as SpotProps)
@@ -156,6 +207,7 @@ export async function createMap(
   function hidePopup() {
     popup.remove();
     pinned = false;
+    highlight(null);
   }
 
   // Marker clicks also reach the map; they are the marker's business.
@@ -174,11 +226,20 @@ export async function createMap(
     if (mode.name === "place") mode.onPick({ lat: event.lngLat.lat, lon: event.lngLat.lng });
     if (mode.name !== "browse") return;
     dismissDetail?.();
+    hidePopup();
     const feature = featureAt(event.point);
-    pinned = Boolean(feature);
-    if (feature) showPopup(feature, event.lngLat);
-    else popup.remove();
+    const section = feature?.layer.id === "spots" ? undefined : sectionAt(event.point);
+    if (section) {
+      highlight(section.geometry);
+      popup.setLngLat(event.lngLat).setDOMContent(sectionBody(section.properties)).addTo(map);
+    } else if (feature) showPopup(feature, event.lngLat);
+    pinned = Boolean(section || feature);
   });
+
+  const onEscape = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && mode.name === "browse") hidePopup();
+  };
+  window.addEventListener("keydown", onEscape);
 
   // --- The part of the map the panel doesn't cover ---
 
@@ -224,6 +285,7 @@ export async function createMap(
       if (trails) {
         const { features } = trails;
         trailFeatures = features;
+        focusName = features.find((f) => f.properties.id === trail.focus_way)?.properties.name;
         set("trails", features.filter((f) => f.geometry.type === "LineString"));
         set("focus-label", features.flatMap((f) =>
           f.properties.id === trail.focus_way && f.geometry.type === "LineString"
@@ -247,6 +309,11 @@ export async function createMap(
       if (fires) set("fires", fires.features.filter((f) => f.geometry) as Feature[]);
       const visits = fresh("visits");
       if (visits) set("spots", visits.features);
+    },
+
+    setSections(sections) {
+      sectionFeatures = sections.features;
+      map.getSource<GeoJSONSource>("sections")!.setData(sections);
     },
 
     setShown(next) {
@@ -334,6 +401,9 @@ export async function createMap(
       detail.remove();
     },
 
-    remove: () => map.remove(),
+    remove() {
+      window.removeEventListener("keydown", onEscape);
+      map.remove();
+    },
   };
 }

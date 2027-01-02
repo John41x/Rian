@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { trailList, useTrailLoad, type Trail } from "./api";
+import { trailList, useSections, useTrailLoad, type Trail } from "./api";
 import { Header } from "./common";
 import { IncidentDetail, Incidents } from "./Incidents";
 import { emptyDraft, IncidentForm, PlaceStep, typed, type Draft } from "./LogIncident";
@@ -23,6 +23,7 @@ export function App() {
   const [trail, setTrail] = useState<Trail | null>(null);
   const { results, panelUp, lost } = useTrailLoad(trail);
   const [shown, setShown] = useState<Shown>({ official: true, informal: true, unknown: true, people: true });
+  const sections = useSections(trail, !!results.trails?.data);
 
   const [view, setView] = useState<View>("main");
   const [user, setUser] = useState<User | null>(() => store.user());
@@ -73,6 +74,10 @@ export function App() {
   }, [map, trail, results]);
 
   useEffect(() => map?.setShown(shown), [map, shown]);
+
+  useEffect(() => {
+    if (map && sections) map.setSections(sections);
+  }, [map, sections]);
 
   // A pin may only go where the API will take it.
   const placeSpot = useCallback((spot: Spot) => {
@@ -238,7 +243,7 @@ export function App() {
         )}
         <Header title={trail.name} sub={panelUp ? trail.area : undefined} {...account} />
         {panelUp ? (
-          <Loaded trail={trail} results={results} shown={shown}
+          <Loaded trail={trail} results={results} sections={sections} shown={shown}
             onToggle={(kind) => setShown((s) => ({ ...s, [kind]: !s[kind] }))}
             incidents={
               <Incidents user={user} incidents={incidents} updated={updated} failed={failed} trail={focusTrail} selected={selected}

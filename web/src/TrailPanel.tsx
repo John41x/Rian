@@ -1,7 +1,7 @@
 // The trail side of the panel: choosing a trail, the loading checklist and the loaded facts.
 
 import { useEffect, useState, type ReactNode } from "react";
-import type { Results, SourceKey, SourceResult, Trail } from "./api";
+import type { Results, Sections, SourceKey, SourceResult, Trail } from "./api";
 import { ago, clock, format, isWeb } from "./format";
 import type { Shown } from "./map";
 import type { TrailKind } from "./map-style";
@@ -180,23 +180,30 @@ function People({ results, ...toggles }: Toggles & { results: Results }) {
   return <Toggle kind="people" label="Where people have been" sample="spot" detail={detail} {...toggles} />;
 }
 
-function Trails({ results, ...toggles }: Toggles & { results: Results }) {
+function Trails({ results, sections, ...toggles }:
+  Toggles & { results: Results; sections: Sections | null }) {
   const { trails } = results;
   const lines = (trails?.data?.features ?? [])
     .filter((f) => f.geometry.type === "LineString" && !f.properties.walkway);
-  const count = (official: boolean | null) => {
-    const n = lines.filter((f) => f.properties.official === official).length;
-    return `${n} ${n === 1 ? "section" : "sections"}`;
+  // Sections when there are any, which needs the database; otherwise how far the lines run.
+  const amount = (official: boolean | null) => {
+    if (sections?.features.length) {
+      const n = sections.features.filter((f) => f.properties.official === official).length;
+      return `${n} ${n === 1 ? "section" : "sections"}`;
+    }
+    const miles = lines.filter((f) => f.properties.official === official)
+      .reduce((sum, f) => sum + f.properties.length_miles, 0);
+    return `${miles.toFixed(1)} miles`;
   };
   let rows: ReactNode = <Missing result={trails} what="The trail map" />;
   if (lines.some((f) => f.properties.official === null)) {
     rows = <Toggle kind="unknown" label="Trails, not checked against the Forest Service map"
-      sample="unknown" detail={count(null)} {...toggles} />;
+      sample="unknown" detail={amount(null)} {...toggles} />;
   } else if (trails?.data) {
     rows = (
       <>
-        <Toggle kind="official" label="Official trails" sample="" detail={count(true)} {...toggles} />
-        <Toggle kind="informal" label="Not on the official map" sample="informal" detail={count(false)} {...toggles} />
+        <Toggle kind="official" label="Official trails" sample="" detail={amount(true)} {...toggles} />
+        <Toggle kind="informal" label="Not on the official map" sample="informal" detail={amount(false)} {...toggles} />
       </>
     );
   }
@@ -247,13 +254,13 @@ function SourceRow({ label, result }: { label: string; result: Results[SourceKey
   );
 }
 
-export function Loaded({ trail, results, incidents, ...toggles }:
-  Toggles & { trail: Trail; results: Results; incidents: ReactNode }) {
+export function Loaded({ trail, results, sections, incidents, ...toggles }:
+  Toggles & { trail: Trail; results: Results; sections: Sections | null; incidents: ReactNode }) {
   return (
     <>
       <RightNow results={results} />
       {incidents}
-      <Trails results={results} {...toggles} />
+      <Trails results={results} sections={sections} {...toggles} />
       <Collapsed title="Photos"><Photos result={results.photos} /></Collapsed>
       <Collapsed title="Sources">
         <ul className="sources">

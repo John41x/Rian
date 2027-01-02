@@ -175,7 +175,7 @@ function addName(map: MapLibre, id: string, filter: FilterSpecification, colour:
 
 function addTrails(map: MapLibre, focusWay: number | undefined) {
   const firstLabel = map.getStyle().layers.find((l) => l.type === "symbol" && l.id.startsWith("water"))!.id;
-  for (const name of ["trails", "peaks", "traces", "spots", "fires", "focus-label"]) {
+  for (const name of ["trails", "peaks", "traces", "spots", "fires", "focus-label", "sections", "section-selected"]) {
     map.addSource(name, { type: "geojson", data: EMPTY });
   }
 
@@ -229,6 +229,16 @@ function addTrails(map: MapLibre, focusWay: number | undefined) {
   addLine(map, "trail-focus-informal", ["all", focus, UNOFFICIAL], token("informal"), 4.5,
     { "line-dasharray": [3, 1.2] }, { "line-join": "round" });
   addHit(map, "hit-focus", focus);
+
+  // Sections are only pointed at; the one picked is drawn over its trail.
+  map.addLayer({
+    id: "hit-sections", type: "line", source: "sections",
+    paint: { "line-width": 24, "line-opacity": 0 },
+  });
+  map.addLayer({
+    id: "section-selected", type: "line", source: "section-selected", layout: round,
+    paint: { "line-color": token("focus"), "line-width": byZoom(6) },
+  });
 
   // Places someone stood, away from any mapped way. Deliberately never joined up.
   map.addLayer({
