@@ -1,1 +1,1 @@
-"""Rian Autonomous Spatial State Engine package."""
+"""Rian: search map for lost hikers."""
