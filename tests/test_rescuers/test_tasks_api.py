@@ -253,3 +253,21 @@ async def test_tracks_are_cut_at_jumps_and_gaps(client, search):  # noqa: F811
     [line] = (await client.get(url, headers=search["leader"])).json()["features"]
     assert [[x for x, _ in part] for part in line["geometry"]["coordinates"]] == [
         [-111.79, -111.7901], [-111.7902, -111.7903], [-111.7904, -111.7905]]
+
+
+async def test_the_timeline_tells_what_happened(client, search, areas):  # noqa: F811
+    who = await join(client, search, name="Sam")
+    first = (await assign(client, search, who, areas[0])).json()
+    await tell(client, who, said("heading", first, 3), said("heading", first, 2))
+    await client.post(f"/api/v1/assignments/{first['id']}/cancel", headers=search["leader"])
+    second = (await assign(client, search, who, areas[1])).json()
+    await tell(client, who, said("found"))
+    await client.post("/api/v1/leave", headers=bearer(who["token"]))
+    url = f"/api/v1/searches/{search['id']}/events"
+    told = (await client.get(url, headers=search["leader"])).json()
+    assert [e["at"] for e in told] == sorted((e["at"] for e in told), reverse=True)
+    assert sorted(e["kind"] for e in told) == [
+        "called_back", "found", "heading", "joined", "left", "sent", "sent", "started"]
+    assert {e["area_id"] for e in told if e["kind"] == "sent"} == {
+        first["area_id"], second["area_id"]}
+    assert (await client.get(url)).status_code == 401

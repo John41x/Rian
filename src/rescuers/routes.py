@@ -14,7 +14,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 from src.auth.routes import Session
 from src.chances.routes import Leader
 from src.incidents.routes import SignedIn
-from src.rescuers import store, tasks
+from src.rescuers import store, tasks, timeline
 from src.sources.trails import TRAILS
 
 router = APIRouter(prefix="/api/v1", tags=["rescuers"])
@@ -124,3 +124,8 @@ async def rescuers(_: SignedIn, search_id: KnownSearch, session: Session) -> lis
 @router.get("/searches/{search_id}/tracks")
 async def tracks(_: SignedIn, search_id: KnownSearch, session: Session) -> dict:
     return await store.tracks(session, search_id)
+
+
+@router.get("/searches/{search_id}/events")
+async def events(_: SignedIn, search_id: KnownSearch, session: Session) -> list[dict]:
+    return await timeline.timeline(session, search_id)
