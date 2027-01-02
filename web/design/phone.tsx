@@ -1,53 +1,64 @@
 import "./common";
 import "./phone.css";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { LAST_SYNC_MINUTES, ME, NOTICE, RESCUERS } from "./examples";
-import { LENGTH, PLACES, walk } from "./geo";
-import { Profile } from "./Profile";
-import { TrailMap, type Look } from "./TrailMap";
+import { JOIN_CODE, NOTICE } from "./examples";
+import { Found, type Report } from "./phone/Found";
+import { Code, Location, Name } from "./phone/Join";
+import { Done, Offer, Thanks, Trail, Wait } from "./phone/Section";
+import { go, useRoute } from "./route";
+import type { Look } from "./TrailMap";
 
-const LATER = "Next step in the design";
+const JUMPS = [["join", "Join"], ["wait", "Waiting"], ["new", "New section"], ["go", "Trail"],
+  ["found", "Found"], ["done", "Done"]];
 
 function Phone() {
+  const [page = "join", part, extra] = useRoute("join");
   const [look, setLook] = useState<Look>(
     () => (new URLSearchParams(location.search).get("look") === "night" ? "night" : "day"));
   // Set during render, so the map and the styles read the same tokens.
   document.documentElement.dataset.look = look;
-  useEffect(() => { document.body.dataset.ready = ""; }, [look]);
-  const ahead = walk(RESCUERS.find((r) => r.name === ME)!.at, LENGTH);
+  const [signal, setSignal] = useState(false);
+  const [name, setName] = useState("");
+  const [declined, setDeclined] = useState(false);
+  const [report, setReport] = useState<Report>({ note: "", photo: "" });
+
+  const screen = page === "join"
+    ? part === "name" ? <Name name={name} setName={setName} /> : part === "location" ? <Location /> : <Code />
+    : page === "wait" ? <Wait name={name} declined={declined} look={look} signal={signal} />
+      : page === "new" ? <Offer onDecline={() => setDeclined(true)} />
+        : page === "found" ? <Found step={part} condition={extra} signal={signal} report={report} setReport={setReport} />
+          : page === "done" ? part === "thanks" ? <Thanks look={look} signal={signal} /> : <Done />
+            : <Trail look={look} signal={signal} />;
 
   return (
     <div className="page">
-      <div className="looks" role="group" aria-label="Look">
-        {(["day", "night"] as const).map((name) => (
-          <button key={name} type="button" aria-pressed={look === name} onClick={() => setLook(name)}>
-            {name === "day" ? "Daylight" : "Night"}
-          </button>
+      <div className="controls">
+        <div role="group" aria-label="Look">
+          {(["day", "night"] as const).map((value) => (
+            <button key={value} type="button" aria-pressed={look === value} onClick={() => setLook(value)}>
+              {value === "day" ? "Daylight" : "Night"}
+            </button>
+          ))}
+        </div>
+        <div role="group" aria-label="Signal">
+          {[false, true].map((value) => (
+            <button key={String(value)} type="button" aria-pressed={signal === value} onClick={() => setSignal(value)}>
+              {value ? "Signal" : "No signal"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <nav className="jumps" aria-label="Jump to a screen">
+        {JUMPS.map(([to, words]) => (
+          <button key={to} type="button" aria-current={page === to ? "page" : undefined} onClick={() => go(to)}>{words}</button>
         ))}
-      </div>
+      </nav>
 
-      <div className="frame">
-        <header>
-          <h1>Go up to the saddle</h1>
-          <p>{ahead.miles.toFixed(1)} mi, {ahead.climb} ft of climb</p>
-        </header>
-        <main><TrailMap key={look} look={look} phone /></main>
-        <section aria-label="Your stretch of trail">
-          <Profile from={PLACES.middle.from} height={144} me={ME} />
-        </section>
-        <footer>
-          <p className="status" role="status">
-            <strong>No signal.</strong> Your track is being saved.
-            <span>Last sync {LAST_SYNC_MINUTES} min ago</span>
-          </p>
-          <button type="button" className="found" aria-disabled="true" title={LATER}>I found something</button>
-          <button type="button" className="done" aria-disabled="true" title={LATER}>Done with this section</button>
-        </footer>
-      </div>
+      <main className="frame" key={`${page}/${part}/${extra}`}>{screen}</main>
 
-      <p className="notice-line">{NOTICE}</p>
+      <p className="notice-line">{NOTICE}{page === "join" && !part ? ` The code here is ${JOIN_CODE}.` : ""}</p>
     </div>
   );
 }

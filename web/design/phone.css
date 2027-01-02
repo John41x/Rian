@@ -2,11 +2,15 @@ html, body { overflow: auto; height: auto; }
 body { background: #E9E5DD; }
 :root[data-look="night"] body { background: #161615; }
 
-.page { display: flex; flex-direction: column; align-items: center; gap: 12px; min-height: 100vh; padding: 16px; }
-.looks { display: flex; gap: 4px; }
-.looks button { min-height: 36px; padding: 0 16px; border-radius: 8px; font-weight: 600; color: var(--muted); }
-.looks button:hover { color: var(--ink); }
-.looks button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+/* Controls for the demo, outside the phone. */
+.page { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 100vh; padding: 12px; }
+.controls { display: flex; gap: 24px; }
+.controls button, .jumps button { min-height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.controls button:hover, .jumps button:hover { color: var(--ink); }
+.controls button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.jumps { display: flex; }
+.jumps button { padding: 0 8px; font-weight: 400; }
+.jumps button[aria-current] { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 
 .frame {
   display: flex; flex-direction: column; flex: none; width: 412px; height: 915px; overflow: hidden;
@@ -14,18 +18,60 @@ body { background: #E9E5DD; }
 }
 :root[data-look="night"] .frame { outline-color: #2A2925; }
 
-header { padding: 24px 20px 16px; }
-h1 { font-size: 32px; line-height: 1.15; letter-spacing: -0.01em; }
-header p { margin-top: 6px; font-size: 20px; }
-main { flex: 1; min-height: 0; }
-section[aria-label] { padding-top: 8px; border-top: 1px solid var(--line); }
+.screen { display: flex; flex-direction: column; align-items: stretch; flex: 1; min-height: 0; overflow-y: auto; padding: 8px 20px 16px; }
+.screen > * { flex: none; }
+h1 { font-size: 32px; line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
+.back { display: inline-flex; align-items: center; min-width: 64px; min-height: 64px; margin: 0; font-size: 17px; font-weight: 600; color: var(--muted); text-decoration: none; }
+.screen > .back { align-self: flex-start; }
+.screen h1 { margin: 8px 0 16px; }
+.lead { margin-top: 12px; font-size: 20px; line-height: 1.4; text-wrap: pretty; }
+.where { font-size: 24px; font-weight: 600; line-height: 1.25; }
+.screen > .profile { margin-left: -8px; margin-right: -8px; width: auto; }
+.error { font-size: 15px; font-weight: 600; color: var(--warn); min-height: 22px; margin: 8px 0; }
 
 footer { display: flex; flex-direction: column; gap: 12px; padding: 12px 20px 20px; border-top: 1px solid var(--line); }
 .status { font-size: 15px; }
 .status strong { font-weight: 600; color: var(--warn); }
+.status strong.on { color: var(--trail); }
 .status span { display: block; color: var(--muted); }
-.found, .done { width: 100%; border-radius: var(--radius); font-weight: 600; }
-.found { min-height: 72px; font-size: 20px; background: var(--action); color: var(--action-ink); border: 1px solid var(--action-line); }
-.done { min-height: 56px; font-size: 17px; border: 1px solid var(--muted); }
-.found:hover { filter: brightness(1.12); }
-.done:hover { border-color: var(--ink); }
+.go, .plain { width: 100%; border-radius: var(--radius); font-weight: 600; }
+.go { min-height: 72px; font-size: 20px; background: var(--action); color: var(--action-ink); border: 1px solid var(--action-line); }
+.plain { min-height: 64px; font-size: 17px; border: 1px solid var(--muted); }
+.go:hover { filter: brightness(1.12); }
+.plain:hover { border-color: var(--ink); }
+.pair { display: grid; grid-template-columns: 112px 1fr; gap: 12px; }
+
+.boxes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.boxes span { display: grid; place-items: center; height: 72px; border: 1px solid var(--muted); border-radius: var(--radius); font-size: 32px; font-weight: 600; }
+.boxes span.next { border: 3px solid var(--focus); }
+.keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin: 0 -18px; }
+.keys button { min-height: 64px; border: 1px solid color-mix(in srgb, var(--muted) 50%, transparent); border-radius: 8px; font-size: 24px; font-weight: 600; }
+.keys button:active { background: var(--line); }
+
+input:not([type="file"]), textarea { font-size: 20px; color: var(--ink); background: var(--paper); border-color: var(--muted); }
+.screen > input { min-height: 72px; font-size: 24px; }
+
+/* Whatever gets tapped sits low, within reach of a thumb. */
+.screen > .choices, .screen > .keys, .screen > .profile { margin-top: auto; }
+.choices { display: flex; flex-direction: column; gap: 16px; }
+.choices button { min-height: 120px; padding: 16px 20px; text-align: left; border: 1px solid var(--muted); border-radius: var(--radius); }
+.choices button:hover { border-color: var(--ink); }
+.choices strong { display: block; font-size: 24px; font-weight: 600; line-height: 1.25; }
+.choices span { display: block; margin-top: 4px; font-size: 17px; color: var(--muted); }
+
+.photo-button { display: flex; align-items: center; justify-content: center; min-height: 96px; margin: 0; padding: 8px; border: 1px dashed var(--muted); border-radius: var(--radius); font-size: 17px; cursor: pointer; overflow-wrap: anywhere; }
+.photo-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.photo-button:focus-within { outline: 3px solid var(--focus); }
+.note-label { margin: 24px 0 8px; font-size: 17px; }
+.place { margin-top: 16px; font-size: 17px; color: var(--muted); }
+.call { text-wrap: balance; padding: 16px; border: 3px solid var(--warn); border-radius: var(--radius); font-size: 24px; font-weight: 600; line-height: 1.3; }
+.coordinates { margin-top: 12px; font-size: 44px; font-weight: 600; line-height: 1.2; }
+.coordinates span { display: block; }
+
+.trail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 20px 12px 12px 20px; }
+.trail-head p { margin-top: 6px; font-size: 20px; }
+.trail-head h1 { font-size: 30px; }
+.trail-head .back { justify-content: center; min-width: 64px; margin-top: -12px; }
+.trail-map { flex: 1; min-height: 0; }
+section[aria-label] { padding-top: 8px; border-top: 1px solid var(--line); }
+.screen > .trail-map { flex: 1 0 240px; width: auto; margin: 16px -20px -16px; }
