@@ -1,5 +1,8 @@
-# The image only needs requirements.txt and src/
+# The image only needs requirements.txt, src/ and the web source
 *
 !requirements.txt
 !src
+!web
+web/node_modules
+web/dist
 **/__pycache__

@@ -1,10 +1,8 @@
-# Amplify only builds the page from src/web and scripts/
-/src/auth/
-/src/photos/
-/src/sources/
-/src/terrain/
-/src/*.py
-/src/*.sql
+# Amplify only builds the page from web/
+/web/node_modules/
+/web/dist/
+/dist/
+/src/
 /tests/
 /docs/
 /data/

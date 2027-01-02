@@ -1,9 +1,9 @@
 {
   "name": "rian",
   "deploy": {
-    "install": "true",
-    "build": "node scripts/build-web.mjs",
-    "output_directory": "dist"
+    "install": "cd web && npm ci",
+    "build": "cd web && npm run build",
+    "output_directory": "web/dist"
   },
   "env": {
     "production": {},

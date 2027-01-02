@@ -1,3 +1,10 @@
+FROM node:24-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web ./
+RUN npm run build
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -14,10 +21,11 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY src ./src
+COPY --from=web /web/dist ./web/dist
 
 # chmod: some synced folders make files readable by their owner only.
 # data/ holds the cached copies of each source.
-RUN chmod -R a+rX src && useradd --create-home rian && mkdir data && chown rian data
+RUN chmod -R a+rX src web && useradd --create-home rian && mkdir data && chown rian data
 USER rian
 
 EXPOSE 8140

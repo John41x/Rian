@@ -7,25 +7,35 @@ check next. The first map is Cathedral Rock in Sedona.
 
 ## What works today
 
-- A web page that loads live data for Cathedral Rock: trails (official and informal), places
+- A web page (React and TypeScript) that loads live data for Cathedral Rock: trails (official and informal), places
   people have been off trail, weather, daylight, creek flow, wildfires and photos.
 - Sign-in with three roles (admin, leader, rescuer) and admin user management, as an API.
-  The page doesn't use sign-in yet.
+  The page doesn't use it yet.
+- A mockup of sign-in and the incident log in the page, for trying out the design. Any email
+  and password work, nothing is saved, and a reload clears it.
 - Building blocks for later tickets: walking time over terrain, and reading photos from a
   camera's email.
 
 ## Run it
 
-Needs Python 3.12.
+Needs Python 3.12 and Node 22 or newer.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
+(cd web && npm ci && npm run build)
 python -m uvicorn src.app:app --port 8140
 ```
 
 Open <http://localhost:8140>. The page needs no database. Data is cached in `data/`.
+
+While working on the page, keep the API running on 8140 and start Vite beside it. It reloads on
+save and passes `/api` and `/health` through to the API.
+
+```bash
+cd web && npm run dev
+```
 
 ### With the database
 
@@ -46,6 +56,7 @@ in containers.
 ```bash
 ruff check src tests
 pytest
+(cd web && npm run typecheck)
 ```
 
 Tests that need the database are skipped when none is reachable. In CI they fail instead.
@@ -56,7 +67,7 @@ Tests that need the database are skipped when none is reachable. In CI they fail
 | --- | --- |
 | `src/app.py` | The one web app |
 | `src/sources/` | One small module per data source |
-| `src/web/` | The map page |
+| `web/` | The map page (Vite, React, TypeScript) |
 | `src/auth/` | Users, tokens and roles |
 | `src/terrain/` | Walking time |
 | `src/photos/` | Photos out of camera emails |
@@ -65,11 +76,12 @@ Tests that need the database are skipped when none is reachable. In CI they fail
 ## Hosting the page
 
 AWS Amplify hosts the page as a static site; the API isn't hosted yet. Settings are in
-`amplify.jsonc`. `RIAN_API_URL` is the API the hosted page calls, read at build time, and
-that API must list the page's address in `CORS_ORIGINS`.
+`amplify.jsonc`. `VITE_API_URL` is the API the hosted page calls, read at build time, and that
+API must list the page's address in `CORS_ORIGINS`. Left unset, the page calls the address it
+was served from, which is right only when FastAPI serves it.
 
 ```bash
-RIAN_API_URL=http://localhost:8140 node scripts/build-web.mjs   # builds into dist/
+cd web && VITE_API_URL=https://api.example.com npm run build   # builds into web/dist
 ```
 
 ## More
