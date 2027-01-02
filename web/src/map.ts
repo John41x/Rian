@@ -5,6 +5,8 @@ import type { Feature, LineString, Position } from "geojson";
 import type { GeoJSONSource, MapGeoJSONFeature, PointLike } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
 import type { Areas } from "./search";
+import { peopleLayer, type Dot } from "./people-map";
+import type { Tracks } from "./team";
 import type { Results, SectionProps, Sections, SourceKey, SpotProps, Trail, TrailProps } from "./api";
 import { isWeb } from "./format";
 import { addOverlays, AREA_HITS, baseStyle, HIT_LAYERS, PLAIN_LAYERS, SEARCH_LAYERS, TRAIL_LAYERS,
@@ -129,6 +131,9 @@ export interface MapController {
   // null shows the trail map again.
   setSearch(search: SearchLayers | null): void;
   setSeen(spot: Spot | null, note: string): void;
+  setPeople(dots: Dot[], tracks: Tracks | null, selected: string | null, onPick: (id: string) => void): void;
+  setFound(spot: Spot | null): void;
+  centreOn(spot: Spot): void;
   frameSpot(spot: Spot): void;
   setMode(mode: Mode): void;
   visibleCentre(): Spot;
@@ -229,7 +234,11 @@ export async function createMap(
   }
 
   // Marker clicks also reach the map; they are the marker's business.
-  const onPin = (event: Event) => !!(event.target as Element).closest?.(".pin");
+  const onPin = (event: Event) => !!(event.target as Element).closest?.(".pin, .who-mark");
+
+  const team = peopleLayer(map);
+  let drawnTracks: Tracks | null = null;
+  let thick: string | null = null;
 
   // --- The search ---
 
@@ -312,6 +321,7 @@ export async function createMap(
       const [lon, lat] = anchorOf(area);
       labels.push(new maplibregl.Marker({ element: button }).setLngLat([lon, lat]).addTo(map));
     }
+    team.arrange();
   }
 
   map.on("mousemove", (event) => {
@@ -390,6 +400,29 @@ export async function createMap(
       // Labelled to the left, clear of the figures on the areas around it.
       seen = new maplibregl.Marker({ element, anchor: "right", offset: [8, 0] })
         .setLngLat([spot.lon, spot.lat]).addTo(map);
+      team.arrange();
+    },
+
+    setPeople(dots, tracks, selected, onPick) {
+      if (tracks !== drawnTracks) {
+        drawnTracks = tracks;
+        map.getSource<GeoJSONSource>("tracks")!.setData(tracks ?? { type: "FeatureCollection", features: [] });
+      }
+      if (selected !== thick) {
+        thick = selected;
+        map.setFilter("track-selected", ["==", ["get", "rescuer_id"], selected ?? ""]);
+      }
+      team.set(dots, onPick);
+    },
+
+    setFound: team.setFound,
+
+    centreOn(spot) {
+      map.easeTo({
+        center: [spot.lon, spot.lat],
+        zoom: Math.max(map.getZoom(), 14.5),
+        duration: calm.matches ? 0 : 500,
+      });
     },
 
     frameSpot(spot) {
@@ -529,6 +562,7 @@ export async function createMap(
 
     remove() {
       window.removeEventListener("keydown", onEscape);
+      team.remove();
       map.remove();
     },
   };

@@ -331,3 +331,81 @@ section.conditions { margin: 0; border-top: 0; border-bottom: 1px solid var(--li
 .seen i { width: 16px; height: 16px; border-radius: 50%; background: var(--focus); border: 3px solid #FFFFFF; box-shadow: var(--shadow); }
 .seen span { padding: 3px 8px; font-size: 13px; font-weight: 600; white-space: nowrap; background: var(--paper); border-radius: 6px; box-shadow: var(--shadow); }
 body:not([data-view="main"]) .tag { pointer-events: none; }
+
+/* --- The team --- */
+.tabs button { white-space: nowrap; }
+.join { border-bottom: 1px solid var(--line); }
+.join-code { font-size: 17px; font-weight: 600; }
+.join-code b { display: block; font-size: 32px; font-weight: 600; letter-spacing: 0.06em; white-space: nowrap; }
+.team li { border-bottom: 1px solid var(--line); }
+.team button { display: block; width: 100%; padding: 12px 16px; text-align: left; overflow-wrap: anywhere; }
+.team button:hover { background: #FFFFFF; }
+.team button[aria-pressed="true"] { background: #FFFFFF; box-shadow: inset 3px 0 0 var(--focus); }
+.team button:focus-visible { outline-offset: -3px; }
+.team strong, .team span { display: block; }
+.team strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lost { color: var(--warn); font-weight: 600; }
+.who { display: block; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick > span:last-child { min-width: 0; }
+
+.on-area { margin-top: 16px; overflow-wrap: anywhere; }
+.assigned + .assigned { margin-top: 16px; }
+.assigned .secondary { margin-top: 8px; }
+.assigned .confirm { margin-top: 8px; }
+.assigned .confirm .secondary { margin-top: 0; }
+.choose-person h3 { margin: 12px 0 0; }
+.choose-person h3:focus:not(:focus-visible) { outline: none; }
+.choose-person fieldset { border: 0; margin: 0 0 12px; padding: 0; min-width: 0; }
+.choose-person label { display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 12px 0; border-top: 1px solid var(--line); font-weight: 400; cursor: pointer; }
+.choose-person input { width: 20px; height: 20px; min-height: 0; flex: none; margin: 1px 0 0; accent-color: var(--trail); }
+.choose-person label > span { min-width: 0; }
+.choose-person label strong { display: block; font-weight: 600; }
+.choose-person label span span { display: block; font-size: 13px; color: var(--muted); }
+.choose-person .blocked { cursor: default; }
+.choose-person .blocked strong { color: var(--muted); }
+.choose-person .error { margin: 0 0 8px; }
+.primary:disabled { background: var(--muted); cursor: default; }
+.send-name { display: block; padding: 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.toast {
+  position: absolute; z-index: 3; bottom: 32px; left: calc(50% + 160px); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 16px; max-width: 420px; padding: 8px 8px 8px 16px;
+  color: var(--paper); background: var(--ink); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+body:has(#why) .toast { left: 50%; }
+.toast > span { min-width: 0; overflow-wrap: anywhere; }
+.toast button { flex: none; min-height: 40px; padding: 0 16px; border: 1px solid var(--paper); border-radius: 8px; font-weight: 600; }
+
+#found {
+  position: absolute; z-index: 2; top: 56px; left: 320px; right: 0; padding: 12px 16px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px;
+  background: var(--paper); border-bottom: 4px solid var(--trail); box-shadow: var(--shadow);
+}
+body:has(#why) #found { right: 320px; }
+.found-who { font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.coords { font-size: 28px; font-weight: 600; white-space: nowrap; user-select: all; }
+.found-actions { display: flex; align-items: center; gap: 8px; }
+.found-actions .secondary { width: auto; min-height: 40px; padding: 0 16px; }
+
+.who-mark { z-index: 1; width: 0; height: 0; }
+.who-mark.selected { z-index: 2; }
+.who-dot {
+  position: absolute; left: -12px; top: -12px; width: 24px; height: 24px; border-radius: 50%;
+}
+.who-dot::before {
+  content: ""; position: absolute; inset: 5px; border-radius: 50%;
+  background: var(--trail); border: 2px solid #FFFFFF; box-shadow: var(--shadow);
+}
+.who-mark.lost .who-dot::before { background: var(--muted); }
+.who-mark.selected .who-dot::before { inset: 3px; box-shadow: 0 0 0 3px var(--focus); }
+.who-label {
+  position: absolute; left: 0; top: 0; display: flex; padding: 2px 7px; white-space: nowrap;
+  font-size: 13px; font-weight: 600; background: var(--paper); border-radius: 6px; box-shadow: var(--shadow);
+  pointer-events: none;
+}
+.who-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.who-age { font-weight: 400; }
+.who-mark.lost .who-label { color: var(--muted); }
+.found-mark { z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+.found-mark i { width: 22px; height: 22px; transform: rotate(45deg); background: var(--ink); border: 3px solid #FFFFFF; box-shadow: var(--shadow); }
+.found-mark span { padding: 3px 8px; font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--paper); background: var(--ink); border-radius: 6px; }

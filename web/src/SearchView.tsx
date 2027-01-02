@@ -1,7 +1,7 @@
 // The open search: the strip across the top, the ranked areas, one area's detail, and the
 // way into it from the trail panel.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Results } from "./api";
 import { ago, clock, dayAndTime, format } from "./format";
 import { duration, miles, percent, perHour, ranked, size,
@@ -118,8 +118,9 @@ export function TopStrip({ search, daylight, leads, onEnd, onClose }: {
 
 const Swatch = ({ level }: { level: number }) => <i className={`swatch like-${level}`} aria-hidden="true" />;
 
-export function SearchList({ current, levels, selected, onSelect }: {
+export function SearchList({ current, levels, who, selected, onSelect }: {
   current: Current;
+  who: Map<string, { text: string; lost: boolean }>; // on each area that has someone
   levels: Map<string, number>;
   selected: string | null;
   onSelect: (id: string) => void;
@@ -165,6 +166,9 @@ export function SearchList({ current, levels, selected, onSelect }: {
               <span>
                 <strong>{area.name}</strong>
                 <span className="why">{`${size(area)}, ${duration(area.hours)} to search`}</span>
+                {who.has(area.id) && (
+                  <span className={`who${who.get(area.id)!.lost ? " lost" : ""}`}>{who.get(area.id)!.text}</span>
+                )}
               </span>
             </button>
           </li>
@@ -207,7 +211,8 @@ function reasons(area: AreaProps) {
   ];
 }
 
-export function AreaDetail({ area, areas, level, onClose }: {
+export function AreaDetail({ area, areas, level, team, onClose }: {
+  team: ReactNode; // who is on it, and sending someone
   area: AreaProps;
   areas: Areas;
   level: number;
@@ -228,6 +233,7 @@ export function AreaDetail({ area, areas, level, onClose }: {
       <p className={`big${area.chance < 0.001 ? " tiny" : ""}`}><Swatch level={level} />{percent(area.chance)}</p>
       <p>{trail ? `Chance they are on or within 50 m of this ${size(area)}` : `Chance they are in these ${size(area)} off trail`}</p>
       {trail && <p className="small">{official}</p>}
+      {team}
       <h3>Why this number</h3>
       <ul className="reasons">{reasons(area).map((text) => <li key={text}>{text}</li>)}</ul>
       <h3>To search it</h3>

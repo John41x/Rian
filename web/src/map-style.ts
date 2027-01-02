@@ -326,8 +326,22 @@ function addAreas(map: MapLibre) {
     paint: { "fill-opacity": 0 } });
 }
 
+// Where each rescuer has walked, above the areas and below the names.
+function addTracks(map: MapLibre) {
+  map.addSource("tracks", { type: "geojson", data: EMPTY });
+  const line = (id: string, colour: string, width: number, filter?: FilterSpecification) =>
+    map.addLayer({
+      id, type: "line", source: "tracks", layout: round, ...(filter && { filter }),
+      paint: { "line-color": colour, "line-width": width },
+    }, "name-unknown");
+  line("track-casing", "#FFFFFF", 3.5);
+  line("track", token("ink"), 1.5);
+  line("track-selected", token("focus"), 3, ["==", ["get", "rescuer_id"], ""]);
+}
+
 export function addOverlays(map: MapLibre, focusWay: number | undefined) {
   addRelief(map);
   addTrails(map, focusWay);
   addAreas(map);
+  addTracks(map);
 }

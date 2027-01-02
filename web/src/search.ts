@@ -22,6 +22,18 @@ export interface Search {
   started_by: string;
   started_at: string;
   ended_at: string | null;
+  join_code: string | null; // only leaders are sent it
+  found: Found | null;
+}
+
+// The first report that they were found. No position when the phone had none.
+export interface Found {
+  rescuer_id: string;
+  name: string;
+  at: string;
+  lat: number | null;
+  lon: number | null;
+  accuracy_m: number | null;
 }
 
 export interface AreaProps {

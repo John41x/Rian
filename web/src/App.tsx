@@ -4,17 +4,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { trailList, useSections, useTrailLoad, type Trail } from "./api";
 import { Header } from "./common";
+import { FoundBanner } from "./FoundBanner";
 import { Conditions } from "./Conditions";
 import { IncidentDetail, Incidents } from "./Incidents";
 import { emptyDraft, IncidentForm, PlaceStep, typed, type Draft } from "./LogIncident";
 import type { MapController, Shown } from "./map";
 import { MapView } from "./MapView";
+import { People } from "./People";
+import { AreaPeople, SentToast, type Sent } from "./Send";
 import { SignIn } from "./SignIn";
 import { levels as levelsOf, percent, ranked, searchApi, snap, useSearch, type NewSearch } from "./search";
 import { AreaDetail, SearchEntry, SearchList, TopStrip } from "./SearchView";
 import { emptySearch, StartSearch, type SearchDraft } from "./StartSearch";
 import { ApiError, store, type Incident, type NewIncident, type Spot, type User } from "./store";
-import { clock, toZoneInput } from "./format";
+import { ago, clock, toZoneInput } from "./format";
+import { onArea, outOfContact, staleAge, useNow, useTeam, type Person } from "./team";
 import { Checklist, Chooser, Loaded } from "./TrailPanel";
 import { useIncidents } from "./useIncidents";
 
@@ -40,8 +44,16 @@ export function App() {
   const [fresh, setFresh] = useState<string | null>(null);
   const [detailBox] = useState(() => document.createElement("div"));
   const [screen, setScreen] = useState<Screen>("trail");
-  const [tab, setTab] = useState<"next" | "log">("next");
+  const [tab, setTab] = useState<"next" | "people" | "log">("next");
   const [area, setArea] = useState<string | null>(null);
+  // Picked in the People list or on the map: their area is outlined without opening it.
+  const [person, setPerson] = useState<string | null>(null);
+  const [sent, setSent] = useState<Sent | null>(null);
+  // Picking an area, on the map or in the list, lets go of whoever was picked.
+  const pickArea = useCallback((id: string | null) => {
+    setPerson(null);
+    setArea(id);
+  }, []);
   const [starting, setStarting] = useState<SearchDraft>(emptySearch);
 
   const content = useRef<HTMLDivElement>(null);
@@ -123,11 +135,11 @@ export function App() {
     if (view === "place") map.setMode({ name: "place", onPick: placeSpot });
     else if (view === "form") map.setMode({ name: "locked" });
     else if (placing) map.setMode({ name: "place", onPick: placeSeen });
-    else if (screen === "search") map.setMode({ name: "search", onPick: setArea });
+    else if (screen === "search") map.setMode({ name: "search", onPick: pickArea });
     else map.setMode({ name: screen === "start" ? "locked" : "browse" });
     const logging = view === "place" || view === "form";
     map.setDraft(logging ? draft.spot : null, view === "place" ? placeSpot : null);
-  }, [map, view, screen, placing, draft.spot, placeSpot, placeSeen]);
+  }, [map, view, screen, placing, draft.spot, placeSpot, placeSeen, pickArea]);
 
   const closeDetail = useCallback(() => {
     map?.closeDetail();
@@ -141,10 +153,31 @@ export function App() {
     useIncidents(user, trail?.slug, sessionEnded);
 
   const current = useSearch(user, trail?.slug, sessionEnded);
-  const { search, areas } = current;
+  const { areas } = current;
+  const team = useTeam(user, screen === "search" ? current.search?.id : undefined,
+    !!current.search?.ended_at, sessionEnded);
+  // The team's answer is the newer one: found and ended show within seconds.
+  const search = team.search && team.search.id === current.search?.id ? team.search : current.search;
+  const now = useNow();
   const order = useMemo(() => (areas ? ranked(areas) : []), [areas]);
   const levels = useMemo(() => (areas ? levelsOf(areas) : new Map<string, number>()), [areas]);
   const chosen = order.find((a) => a.id === area);
+  const picked = team.people?.find((p) => p.id === person);
+  const outlined = area ?? picked?.assignment?.area_id ?? null;
+
+  const who = useMemo(() => {
+    const on = new Map<string, { text: string; lost: boolean }>();
+    for (const one of team.people ?? []) {
+      if (one.left_at || !one.assignment) continue;
+      const before = on.get(one.assignment.area_id);
+      const text = onArea(one, now);
+      on.set(one.assignment.area_id, {
+        text: before ? `${before.text}. ${text}` : text, lost: !!before?.lost || outOfContact(one, now),
+      });
+    }
+    return on;
+  }, [team.people, now]);
+
 
   useEffect(() => {
     if (!map) return;
@@ -156,11 +189,39 @@ export function App() {
     const first = order.filter((a) => a.chance > 0).slice(0, 3);
     const labelled = [...first, ...(chosen && !first.includes(chosen) ? [chosen] : [])];
     map.setSearch({
-      areas, levels, selected: area,
+      areas, levels, selected: outlined,
       labels: labelled.map((a) => ({ id: a.id, text: percent(a.chance) })),
-      onSelect: setArea,
+      onSelect: pickArea,
     });
-  }, [map, screen, areas, levels, order, area, chosen]);
+  }, [map, screen, areas, levels, order, outlined, chosen, pickArea]);
+
+  function showPerson(one: Person) {
+    setArea(null);
+    setTab("people");
+    setPerson(one.id);
+    if (one.position) map?.centreOn(one.position);
+  }
+
+  useEffect(() => {
+    if (!map) return;
+    const people = screen === "search" ? team.people ?? [] : [];
+    const dots = people.flatMap((one) => (one.left_at || !one.position ? [] : [{
+      id: one.id, name: one.name, lat: one.position.lat, lon: one.position.lon,
+      age: staleAge(one.position.recorded_at, now), lost: outOfContact(one, now),
+      selected: one.id === person,
+    }]));
+    map.setPeople(dots, screen === "search" ? team.tracks : null, person, (id) => {
+      const one = people.find((p) => p.id === id);
+      if (one) showPerson(one);
+    });
+  });
+
+  const found = screen === "search" ? search?.found ?? null : null;
+  const foundLat = found?.lat ?? null;
+  const foundLon = found?.lon ?? null;
+  useEffect(() => {
+    map?.setFound(foundLat === null || foundLon === null ? null : { lat: foundLat, lon: foundLon });
+  }, [map, foundLat, foundLon]);
 
   useEffect(() => {
     if (!map) return;
@@ -181,7 +242,7 @@ export function App() {
 
   function openSearch() {
     closeDetail();
-    setArea(null);
+    pickArea(null);
     setTab("next");
     setScreen("search");
     current.refresh();
@@ -190,7 +251,8 @@ export function App() {
   function closeSearch() {
     closeDetail();
     setScreen("trail");
-    setArea(null);
+    pickArea(null);
+    setSent(null);
     if (search?.ended_at) current.show(null);
   }
 
@@ -224,7 +286,7 @@ export function App() {
     }
     setStarting(emptySearch);
     current.show(started);
-    setArea(null);
+    pickArea(null);
     setTab("next");
     setScreen("search");
     current.refresh();
@@ -240,7 +302,8 @@ export function App() {
     }
     current.show(null);
     setScreen("trail");
-    setArea(null);
+    pickArea(null);
+    setSent(null);
   }
 
   function sessionEnded() {
@@ -303,7 +366,8 @@ export function App() {
     setDraft(emptyDraft);
     setStarting(emptySearch);
     setScreen("trail");
-    setArea(null);
+    pickArea(null);
+    setSent(null);
     focusNext.current = "sign-in";
   }
 
@@ -365,13 +429,28 @@ export function App() {
         <div className="tabs">
           <button type="button" aria-current={tab === "next" ? "page" : undefined}
             onClick={() => { closeDetail(); setTab("next"); }}>Search next</button>
+          <button type="button" aria-current={tab === "people" ? "page" : undefined}
+            onClick={() => { closeDetail(); setTab("people"); }}>People</button>
           <button type="button" aria-current={tab === "log" ? "page" : undefined}
-            onClick={() => { setArea(null); setTab("log"); }}>Log</button>
+            onClick={() => { pickArea(null); setTab("log"); }}>Log</button>
         </div>
+        {team.failed && tab !== "log" && (
+          <div className="pad">
+            <p className="alert" role="alert">
+              {team.updated ? `Couldn't refresh people, last updated ${ago(new Date(team.updated).toISOString())}`
+                : "Couldn't load people"}
+            </p>
+            <button type="button" className="secondary" onClick={team.refresh}>Try again</button>
+          </div>
+        )}
         {/* Kept while hidden, so "Show all" stays as it was left. */}
         <div hidden={tab !== "next"}>
           <Conditions weather={results.weather} daylight={results.daylight} fires={results.fires} />
-          <SearchList current={current} levels={levels} selected={area} onSelect={setArea} />
+          <SearchList current={current} levels={levels} who={who} selected={area} onSelect={pickArea} />
+        </div>
+        <div hidden={tab !== "people"}>
+          <People people={team.people} code={search?.ended_at ? null : search?.join_code ?? null}
+            selected={person} now={now} onSelect={showPerson} />
         </div>
         <div hidden={tab !== "log"} className="pad log">{tab === "log" && log}</div>
       </>
@@ -424,6 +503,11 @@ export function App() {
           onEnd={endSearch} onClose={closeSearch} />
       )}
       <MapView onReady={onMapReady} />
+      {found && <FoundBanner found={found}
+        onShow={() => map && found.lat !== null && map.centreOn({ lat: found.lat, lon: found.lon! })} />}
+      {screen === "search" && sent && (
+        <SentToast key={sent.assignment} sent={sent} onDone={() => setSent(null)} onChanged={team.refresh} />
+      )}
       <aside id="panel" aria-label={screen === "search" ? "Search" : "Trail information"}>
         <div id="content" ref={content}>
           {view === "signin" && (
@@ -456,7 +540,12 @@ export function App() {
         <AreaDetail area={chosen} areas={areas} level={levels.get(chosen.id) ?? 0} onClose={() => {
           setArea(null);
           focusNext.current = `area-${chosen.id}`;
-        }} />
+        }} team={search && (
+          <AreaPeople key={chosen.id} searchId={search.id} areaId={chosen.id}
+            shape={areas.features.find((f) => f.properties.id === chosen.id)!.geometry}
+            people={team.people} code={search.join_code} canSend={!!user?.leads && !search.ended_at}
+            now={now} onChanged={team.refresh} onSent={setSent} onExpired={sessionEnded} />
+        )} />
       )}
       {open && createPortal(<IncidentDetail key={open.id} incident={open} onClose={() => {
         closeDetail();
