@@ -26,6 +26,22 @@ others. Full numbers and method: [evaluation/results.md](../evaluation/results.m
 - Ground out of reach in the time since they were last seen gets no chance.
 - Ground outside the loaded map is always shown as its own figure.
 
+## Searched ground
+
+Walking past someone doesn't always mean seeing them. How far a walk lowers the chance
+beside it comes from [field tests](https://journalofsar.com/wp-content/uploads/2020/04/v4-7-Koester-POD-Syrotuck.pdf.pdf)
+with searchers on foot and adult-sized targets that don't answer:
+
+- A walk covers as much as a strip **64 m wide by day and 22 m in the dark**.
+- Ground beside the path counts most and it falls off quickly with distance.
+- Walking faster than 2 km/h counts for less, in proportion. The 2 km/h is our assumption.
+- No ground drops below a tenth of its chance, however often it is walked. That cap is also
+  our assumption: what hid someone once will hide them again.
+- The chance taken from searched ground goes to everywhere else, beyond the map included.
+
+The tests were not in Sedona's kind of country, and someone who can call out is easier to
+find than this says. It also assumes the hiker stays put, so old searches may count too much.
+
 ## Limits
 
 Fifty cases from one dry state can't show small gains. The cases don't record how long the
