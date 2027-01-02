@@ -41,10 +41,10 @@ def parse(payload: dict) -> dict:
     """OSM map JSON to a FeatureCollection of walkable lines and peak points.
 
     Other highways are kept only as bare coordinates in `roads`, for telling how far
-    a spot is from any mapped way.
+    a spot is from any mapped way, with their names in `road_names`.
     """
     nodes = {e["id"]: e for e in payload["elements"] if e["type"] == "node"}
-    features, roads = [], []
+    features, roads, road_names = [], [], []
     for element in payload["elements"]:
         tags = element.get("tags", {})
         if element["type"] == "way" and tags.get("highway") in WALKABLE:
@@ -66,6 +66,7 @@ def parse(payload: dict) -> dict:
                     for i in element["nodes"] if i in nodes]
             if len(road) > 1:
                 roads.append(road)
+                road_names.append(tags.get("name"))
         elif element["type"] == "node" and tags.get("natural") == "peak":
             features.append(_feature(
                 "Point", [element["lon"], element["lat"]],
@@ -74,7 +75,8 @@ def parse(payload: dict) -> dict:
                 kind="peak",
                 ele=_number(tags.get("ele")),
             ))
-    return {"type": "FeatureCollection", "features": features, "roads": roads}
+    return {"type": "FeatureCollection", "features": features, "roads": roads,
+            "road_names": road_names}
 
 
 async def fetch(client, trail: Trail) -> SourceResult:

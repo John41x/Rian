@@ -1,4 +1,4 @@
-"""The web app: trail map, sign-in, incident log and health check.
+"""The web app: trail map, sections, sign-in, incident log and health check.
 
     python -m uvicorn src.app:app --port 8140
 """
@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from src.auth.routes import router as auth_router
 from src.config import settings
 from src.incidents.routes import router as incident_router
+from src.sections.routes import router as section_router
 from src.sources.routes import router as trail_router
 
 app = FastAPI(title="Rian")
@@ -21,6 +22,7 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list,
 app.include_router(trail_router)
 app.include_router(auth_router)
 app.include_router(incident_router)
+app.include_router(section_router)
 
 
 @app.get("/health")
