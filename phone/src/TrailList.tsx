@@ -7,11 +7,14 @@ import { savedTrails, type TrailInfo } from "./storage";
 import { Button, T, useLook } from "./theme";
 
 interface Props {
+  /** Already in a search: the main button goes back to it. */
+  searching: boolean;
+  onSearch: () => void;
   onOpen: (trail: TrailInfo) => void;
   onSave: (trail: TrailInfo) => void;
 }
 
-export function TrailList({ onOpen, onSave }: Props) {
+export function TrailList({ searching, onSearch, onOpen, onSave }: Props) {
   const { colors } = useLook();
   const { isConnected } = useNetworkState();
   const [saved] = useState(savedTrails);
@@ -33,7 +36,9 @@ export function TrailList({ onOpen, onSave }: Props) {
 
   return (
     <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 16, flexGrow: 1 }}>
-      <T size={32} strong accessibilityRole="header">Choose a trail</T>
+      <Button label={searching ? "Open your search" : "Join a search"} kind="go" onPress={onSearch}
+        style={{ marginBottom: 24 }} />
+      <T size={24} strong accessibilityRole="header">Choose a trail</T>
       <T color={colors.muted} style={{ marginTop: 8, marginBottom: 16 }}>
         Save it while you have signal. It then works without.
       </T>

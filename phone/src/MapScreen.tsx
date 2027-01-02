@@ -2,26 +2,32 @@ import {
   Camera, GeoJSONSource, Images, Layer, Map, type CameraRef, type MapRef, type PressEventWithFeatures,
 } from "@maplibre/maplibre-react-native";
 import { useNetworkState } from "expo-network";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BackHandler, Linking, Pressable, ScrollView, Text, useWindowDimensions, View, type NativeSyntheticEvent,
 } from "react-native";
 
 import { updatePack } from "./api";
-import { MIN_CAMERA_ZOOM } from "./download";
+import { extraMegabytes, MIN_CAMERA_ZOOM, saveTrail } from "./download";
 import { ago, circle, metresToLine } from "./geo";
 import { byZoom, mapStyle } from "./mapStyle";
+import { SearchPanel } from "./SearchPanel";
 import { SectionPanel } from "./SectionPanel";
-import { readBase, readPack, readSaved, writeSaved, type LngLat, type Pack, type SectionProperties, type TrailInfo }
-  from "./storage";
+import { readBase, readPack, readSaved, sameBox, writeSaved, type LngLat, type Pack, type SectionProperties,
+  type TrailInfo } from "./storage";
 import { Button, T, useLook } from "./theme";
 import { useLocation, type Fix, type Permission } from "./useLocation";
+import { useSearch } from "./useSearch";
 
 const STALE_MS = 30_000;
+// A bigger map costing more than this is fetched only when asked for.
+const ASK_OVER_MB = 3;
 
 interface Props {
   trail: TrailInfo;
   onBack: () => void;
+  /** Fetch the whole map, when what was saved can't be read. */
+  onSave: () => void;
 }
 
 /** The current time, so that ages on screen keep up. */
@@ -34,12 +40,16 @@ function useNow() {
   return now;
 }
 
-export function MapScreen({ trail, onBack }: Props) {
+export function MapScreen({ trail, onBack, onSave }: Props) {
   const { look, colors, toggle, setPlace } = useLook();
   const { fontScale } = useWindowDimensions();
   const { isConnected } = useNetworkState();
   const [pack, setPack] = useState<Pack | null>(() => readPack(trail.slug));
-  const [base] = useState(() => readBase(trail.slug));
+  const [base, setBase] = useState(() => readBase(trail.slug));
+  // The megabytes still to fetch for a bigger map, and how far that has got.
+  const [more, setMore] = useState<{ size: number; percent: number | null } | null>(null);
+  const { session, recording, line } = useSearch(trail.slug);
+  const [asking, setAsking] = useState(false);
   const [selected, setSelected] = useState<GeoJSON.Feature<GeoJSON.LineString, SectionProperties> | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const camera = useRef<CameraRef>(null);
@@ -52,24 +62,45 @@ export function MapScreen({ trail, onBack }: Props) {
     if (pack) setPlace({ lat: pack.lat, lon: pack.lon });
   }, [pack, setPlace]);
 
+  // The base map and terrain too, when the trail's box has grown. The old map stays until then.
+  const saveRest = useCallback((size: number) => {
+    setMore({ size, percent: 0 });
+    saveTrail(trail, (percent) => setMore({ size, percent })).then(() => {
+      setBase(readBase(trail.slug));
+      setPack(readPack(trail.slug));
+      setMore(null);
+    }, (error) => {
+      console.warn("Saving:", error.message);
+      setMore({ size, percent: null });
+    });
+  }, [trail]);
+
   // With signal, quietly bring the trail's data up to date.
   useEffect(() => {
     if (!isConnected) return;
     updatePack(trail.slug).then((latest) => {
-      writeSaved(trail);
-      setPack((held) => (held?.version === latest.version ? held : latest));
+      const covered = readSaved(trail.slug)?.bbox ?? readPack(trail.slug)?.bbox;
+      if (!covered || sameBox(covered, latest.bbox)) {
+        writeSaved(trail, latest.bbox);
+        setPack((held) => (held?.version === latest.version ? held : latest));
+        return;
+      }
+      const size = extraMegabytes(covered, latest.bbox);
+      if (size > ASK_OVER_MB) setMore({ size, percent: null });
+      else saveRest(size);
     }, (error) => console.warn("Update:", error.message));
-  }, [isConnected, trail]);
+  }, [isConnected, trail, saveRest]);
 
   // Back closes the section first, then goes to the list.
   useEffect(() => {
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
       if (selected) setSelected(null);
+      else if (recording) return false; // leaves the app; recording carries on
       else onBack();
       return true;
     });
     return () => back.remove();
-  }, [selected, onBack]);
+  }, [selected, recording, onBack]);
 
   const style = useMemo(() => base && pack && mapStyle(base, pack, look, fontScale), [base, pack, look, fontScale]);
 
@@ -77,7 +108,10 @@ export function MapScreen({ trail, onBack }: Props) {
     return (
       <View style={{ flex: 1, padding: 20, gap: 16, justifyContent: "center" }}>
         <T>This trail's saved map couldn't be read. Save it again while you have signal.</T>
-        <Button label="Back to trails" kind="go" onPress={onBack} />
+        {session && <SearchPanel session={session} permission={permission} now={now} asking={asking} setAsking={setAsking} />}
+        <Button label="Save the map" kind="go" onPress={onSave} />
+        <Button label="Back to trails" onPress={onBack} />
+        {recording && !asking && <Button label="Leave search" onPress={() => setAsking(true)} />}
       </View>
     );
   }
@@ -154,6 +188,12 @@ export function MapScreen({ trail, onBack }: Props) {
             <Layer id="selected" type="line" layout={{ "line-cap": "round" }}
               paint={{ "line-color": colors.focus, "line-width": byZoom(6) }} />
           </GeoJSONSource>
+          {line.length > 1 && (
+            <GeoJSONSource id="track" data={{ type: "LineString", coordinates: line }}>
+              <Layer id="track" type="line" layout={{ "line-cap": "round", "line-join": "round" }}
+                paint={{ "line-color": colors.focus, "line-width": 4, "line-opacity": 0.8 }} />
+            </GeoJSONSource>
+          )}
           <Position fix={fix} stale={!!fix && now - fix.at > STALE_MS} />
         </Map>
         <Pressable
@@ -173,14 +213,27 @@ export function MapScreen({ trail, onBack }: Props) {
         style={{ flexGrow: 0, flexShrink: 1, maxHeight: "55%", borderTopWidth: 1, borderColor: colors.line }}
         contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 12, gap: 8 }}
       >
-        {selected
-          ? <SectionPanel section={selected.properties} onClose={() => setSelected(null)} />
-          : <LocationWords permission={permission} fix={fix} now={now} notice={notice}
-              notNow={notNow} onAllow={request} onNotNow={() => setNotNow(true)} />}
+        {more && (
+          <View style={{ gap: 8 }}>
+            <T size={15}>
+              {more.percent === null ? `This trail's map got bigger. Save the rest (about ${Math.ceil(more.size)} MB).`
+                : `Saving the rest of the map, ${more.percent}%`}
+            </T>
+            {more.percent === null && <Button label="Save the rest" onPress={() => saveRest(more.size)} />}
+          </View>
+        )}
+        {selected && <SectionPanel section={selected.properties} onClose={() => setSelected(null)} />}
+        {/* In the scrolling part, which has room for "Leave this search?" at any font size. */}
+        {session && <SearchPanel session={session} permission={permission} now={now} asking={asking} setAsking={setAsking} />}
+        {!selected && !asking && (
+          <LocationWords permission={permission} fix={fix} now={now} notice={notice} searching={!!session}
+            notNow={notNow} onAllow={request} onNotNow={() => setNotNow(true)} />
+        )}
       </ScrollView>
-      {!(permission === "ask" && !notNow) && (
-        <View style={{ paddingHorizontal: 20, paddingBottom: 16, paddingTop: 4 }}>
+      {!(permission === "ask" && !notNow && !session) && !asking && (
+        <View style={{ paddingHorizontal: 20, paddingBottom: 16, paddingTop: 4, gap: 8 }}>
           <Button label="Center on me" kind="go" onPress={permission === "ask" ? () => setNotNow(false) : centre} />
+          {recording && <Button label="Leave search" onPress={() => { setSelected(null); setAsking(true); }} />}
         </View>
       )}
     </View>
@@ -217,13 +270,23 @@ interface WordsProps {
   now: number;
   notice: string | null;
   notNow: boolean;
+  /** In a search the track's status line says what's wrong, and this only how to fix it. */
+  searching: boolean;
   onAllow: () => void;
   onNotNow: () => void;
 }
 
 /** One short thing about where you are, above the main button. */
-function LocationWords({ permission, fix, now, notice, notNow, onAllow, onNotNow }: WordsProps) {
+function LocationWords({ permission, fix, now, notice, searching, notNow, onAllow, onNotNow }: WordsProps) {
   const { colors } = useLook();
+  if (searching) {
+    if (notice) return <T accessibilityLiveRegion="polite" color={colors.warn} strong>{notice}</T>;
+    if (permission === "ask") return <Button label="Allow location" onPress={onAllow} />;
+    if (permission === "denied" || permission === "rough") {
+      return <Button label="Open Settings" onPress={() => void Linking.openSettings()} />;
+    }
+    return null;
+  }
   if (permission === "ask" && !notNow) {
     return (
       <>

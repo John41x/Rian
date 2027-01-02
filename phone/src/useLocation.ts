@@ -1,4 +1,4 @@
-// The phone's position while the map is open. Nothing is recorded or sent (that is T-09).
+// The phone's position while the map is open. Recording a search's track is recorder.ts.
 
 import * as Location from "expo-location";
 import { useCallback, useEffect, useState } from "react";
