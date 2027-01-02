@@ -7,12 +7,13 @@ check next. The first map is Cathedral Rock in Sedona.
 
 ## What works today
 
-- A web page (React and TypeScript) that loads live data for Cathedral Rock: trails (official and informal), places
-  people have been off trail, weather, daylight, creek flow, wildfires and photos.
-- Sign-in with three roles (admin, leader, rescuer) and admin user management, as an API.
-  The page doesn't use it yet.
-- A mockup of sign-in and the incident log in the page, for trying out the design. Any email
-  and password work, nothing is saved, and a reload clears it.
+- A website for someone at a desk (React and TypeScript) with live data for Cathedral Rock:
+  trails (official and informal), places people have been off trail, weather, daylight, creek
+  flow, wildfires and photos.
+- Sign-in with three roles (admin, leader, rescuer). Admin user management is API only.
+- An incident log: a signed-in person records what was reported, where and when. Everyone
+  signed in sees it on the map and in a list, refreshed every 15 seconds. A user who has
+  logged incidents can't be deleted.
 - Building blocks for later tickets: walking time over terrain, and reading photos from a
   camera's email.
 
@@ -28,7 +29,8 @@ pip install -r requirements-dev.txt
 python -m uvicorn src.app:app --port 8140
 ```
 
-Open <http://localhost:8140>. The page needs no database. Data is cached in `data/`.
+Open <http://localhost:8140>. The map needs no database; sign-in and the incident log do (below).
+Data is cached in `data/`.
 
 While working on the page, keep the API running on 8140 and start Vite beside it. It reloads on
 save and passes `/api` and `/health` through to the API.
@@ -39,7 +41,8 @@ cd web && npm run dev
 
 ### With the database
 
-Sign-in needs PostGIS.
+Sign-in and the incident log need PostGIS. Run `python -m src.setup_db` again after updating, to
+add new tables.
 
 ```bash
 cp .env.example .env          # skip if you already have one
@@ -69,6 +72,7 @@ Tests that need the database are skipped when none is reachable. In CI they fail
 | `src/sources/` | One small module per data source |
 | `web/` | The map page (Vite, React, TypeScript) |
 | `src/auth/` | Users, tokens and roles |
+| `src/incidents/` | The incident log |
 | `src/terrain/` | Walking time |
 | `src/photos/` | Photos out of camera emails |
 | `tests/` | Mirrors `src/` |
