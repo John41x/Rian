@@ -16,7 +16,7 @@ from uuid import NAMESPACE_URL, uuid5
 from shapely import clip_by_rect
 from shapely.geometry import LineString
 
-from src.sources.match import to_metres
+from src.sources.match import to_metres, utm_epsg
 
 MAX_METRES = 500
 MIN_METRES = 30
@@ -25,7 +25,7 @@ WIGGLE_METRES = 2
 TOP_END_METRES = 10  # a dead end is "the top end" if the trail climbs this much to reach it
 
 Vertex = tuple[float, float]  # lon, lat
-Heights = Callable[[list], list]  # UTM 12N points to ground heights in metres
+Heights = Callable[[list], list]  # UTM points to ground heights in metres
 
 
 @dataclass
@@ -156,12 +156,13 @@ def _cut(line: list) -> list[list]:
     return parts
 
 
-def climb_and_drop(line: list, heights: Heights) -> tuple[float | None, float | None]:
+def climb_and_drop(line: list, heights: Heights,
+                   epsg: int | None = None) -> tuple[float | None, float | None]:
     """Metres up and down along the line, ignoring wiggles under WIGGLE_METRES.
 
     Both are None when any of the line is off the elevation grid: unknown, not flat.
     """
-    path: LineString = to_metres(line)
+    path: LineString = to_metres(line, epsg)
     distances = [*range(0, math.ceil(path.length), SAMPLE_METRES), path.length]
     samples = heights([path.interpolate(d).coords[0] for d in distances])
     if any(math.isnan(h) for h in samples):
@@ -177,9 +178,10 @@ def climb_and_drop(line: list, heights: Heights) -> tuple[float | None, float | 
     return climb, drop
 
 
-def _uphill(line: list, heights: Heights) -> tuple[list, float | None, float | None]:
+def _uphill(line: list, heights: Heights,
+            epsg: int | None) -> tuple[list, float | None, float | None]:
     """The line turned so that it climbs more than it drops, with both figures."""
-    climb, drop = climb_and_drop(line, heights)
+    climb, drop = climb_and_drop(line, heights, epsg)
     if climb is not None and drop > climb:
         return line[::-1], drop, climb
     return line, climb, drop
@@ -261,8 +263,10 @@ def split(slug: str, features: list, heights: Heights, roads: dict | None = None
           box: tuple | None = None) -> list[dict]:
     """Sections of the trail features inside the box (west, south, east, north).
 
-    `roads` maps a vertex to 5 places to a road name.
+    `roads` maps a vertex to 5 places to a road name. Heights are asked for in the UTM
+    zone of the middle of the box.
     """
+    epsg = box and utm_epsg((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
     segments, edges = _segments(features, box)
     neighbours = defaultdict(set)
     for a, b in (tuple(s) for s in segments):
@@ -271,11 +275,11 @@ def split(slug: str, features: list, heights: Heights, roads: dict | None = None
 
     sections = []
     for piece in _merge_stubs(_chains(segments, neighbours)):
-        piece.line, climb, drop = _uphill(piece.line, heights)
+        piece.line, climb, drop = _uphill(piece.line, heights, epsg)
         name = _piece_name(piece, climb, drop, neighbours, segments, edges, roads or {})
         parts = _cut(piece.line)
         for number, part in enumerate(parts, start=1):
-            line, up, down = _uphill(part, heights)
+            line, up, down = _uphill(part, heights, epsg)
             length = _length(line)
             sections.append({
                 "id": _section_id(slug, line, length),

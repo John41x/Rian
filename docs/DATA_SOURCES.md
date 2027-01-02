@@ -9,7 +9,7 @@ trail is selected. One failing source never blocks the others.
 | --- | --- | --- | --- |
 | [OpenStreetMap API](https://wiki.openstreetmap.org/wiki/API_v0.6) | Trails, including informal ones, peaks | 236 pieces: 224 trails (41 marked informal), 12 town walkways | daily |
 | [Forest Service trails](https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_TrailNFSPublish_01/MapServer) | Official trails, numbers, allowed use | 27 records, including Cathedral Rock, number 170 | daily |
-| [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) | Elevation, for slope and walking time | 5 m grid | once |
+| [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) | Elevation, for slope and walking time | 10 m grid | once |
 | [OpenStreetMap GPS traces](https://wiki.openstreetmap.org/wiki/API_v0.6#GPS_traces) | Where people really walk | 14,606 points after removing 8 faster pieces | weekly |
 | [National Weather Service](https://www.weather.gov/documentation/services-web-api) | Hourly forecast and alerts | Flood Watch in force | 15 min |
 | [USGS water](https://waterservices.usgs.gov/) | Creek flow | Oak Creek near Sedona, 36 cfs | 15 min |

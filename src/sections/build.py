@@ -30,9 +30,9 @@ def _road_names(folder: Path) -> dict:
 
 
 def map_box(trail: Trail) -> tuple:
-    """The trail's box less about one 5 m elevation cell, so every sample has a height."""
+    """The trail's box less about one 10 m elevation cell, so every sample has a height."""
     west, south, east, north = trail.bbox
-    return west + 0.00006, south + 0.00005, east - 0.00006, north - 0.00005
+    return west + 0.00012, south + 0.0001, east - 0.00012, north - 0.0001
 
 
 def build(trail: Trail, folder: Path | None = None) -> list[dict]:

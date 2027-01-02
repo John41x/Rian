@@ -76,7 +76,9 @@ def _explain(error: Exception) -> str:
     return f"Couldn't read the answer: {type(error).__name__}: {error}"[:200]
 
 
-def _fresh(source, max_age, cached: SourceResult, folder: Path) -> bool:
+def _fresh(source, max_age, cached: SourceResult, folder: Path, trail: Trail) -> bool:
+    if cached.box != list(trail.bbox):  # the trail's map area has changed since
+        return False
     if max_age is not None and age_seconds(cached.fetched_at) >= max_age:
         return False
     # The elevation record is no use without the grid file it points to.
@@ -90,13 +92,13 @@ def _fresh(source, max_age, cached: SourceResult, folder: Path) -> bool:
 
 async def _load(source, max_age, client, trail: Trail, folder: Path) -> SourceResult:
     cached = _read_cache(folder / f"{source.KEY}.json")
-    if cached and _fresh(source, max_age, cached, folder):
+    if cached and _fresh(source, max_age, cached, folder, trail):
         return cached
     fetch = source.fetch
     if source is elevation:
         fetch = partial(elevation.fetch, folder=folder)
     try:
-        result = await fetch(client, trail)
+        result = replace(await fetch(client, trail), box=list(trail.bbox))
         _write_cache(folder, result)
     except Exception as error:  # the one boundary: a failing source never stops the others
         if cached:
@@ -108,7 +110,8 @@ async def _load(source, max_age, client, trail: Trail, folder: Path) -> SourceRe
     return result
 
 
-def combine(trails_osm: SourceResult, forest: SourceResult) -> SourceResult:
+def combine(trails_osm: SourceResult, forest: SourceResult,
+            epsg: int | None = None) -> SourceResult:
     """The trail map: OSM lines checked against the Forest Service lines."""
     result = SourceResult(
         "trails", "Trail map", "failed", "The trail map didn't load",
@@ -119,7 +122,7 @@ def combine(trails_osm: SourceResult, forest: SourceResult) -> SourceResult:
     )
     if trails_osm.data is None:
         return result
-    data = match(trails_osm.data, forest.data)
+    data = match(trails_osm.data, forest.data, epsg)
     if forest.data is None:
         summary = "Trails shown without checking the Forest Service map, which didn't load"
         fetched_at = trails_osm.fetched_at
@@ -170,7 +173,7 @@ async def ingest(trail: Trail, folder: Path | None = None) -> AsyncIterator[Sour
                     yield result
                 pair = {osm.KEY, forest_service.KEY}
                 if result.key in pair and pair <= done.keys():
-                    combined = combine(done[osm.KEY], done[forest_service.KEY])
+                    combined = combine(done[osm.KEY], done[forest_service.KEY], trail.epsg)
                     if combined.status == "ok":
                         _write_cache(folder, combined)
                     yield combined

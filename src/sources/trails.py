@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .match import utm_epsg
+
 
 @dataclass(frozen=True)
 class Trail:
@@ -18,6 +20,12 @@ class Trail:
     focus_way: int  # OpenStreetMap way id of the trail itself, drawn on top
     view: tuple[tuple[float, float], tuple[float, float]]  # opening (west, south), (east, north)
 
+    @property
+    def epsg(self) -> int:
+        """The UTM zone the trail's distances are measured in."""
+        west, south, east, north = self.bbox
+        return utm_epsg((west + east) / 2, (south + north) / 2)
+
 
 CATHEDRAL_ROCK = Trail(
     slug="cathedral-rock",
@@ -25,7 +33,8 @@ CATHEDRAL_ROCK = Trail(
     area="Sedona, Arizona",
     lat=34.8200,
     lon=-111.7932,
-    bbox=(-111.815, 34.803, -111.770, 34.838),
+    # 5 km each way from the middle: the median lost hiker is found 2.8 km away.
+    bbox=(-111.848, 34.775, -111.738, 34.865),
     creek_gauge="09504420",  # Oak Creek near Sedona, upstream of the trail
     links=(
         ("Reddit posts", "https://www.reddit.com/r/Sedona/search/?q=cathedral+rock&restrict_sr=1"),

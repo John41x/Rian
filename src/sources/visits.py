@@ -16,6 +16,7 @@ from shapely import STRtree
 from shapely.geometry import LineString, Point
 
 from .base import SourceResult, get, plural
+from .match import utm_epsg
 from .trails import Trail
 
 KEY = "visits"
@@ -58,8 +59,8 @@ def parse(pages: list[dict]) -> dict:
     return {"type": "FeatureCollection", "features": features}
 
 
-def _to_metres(coordinates: list) -> list[tuple]:
-    xs, ys = transform("EPSG:4326", "EPSG:26912",
+def _to_metres(coordinates: list, epsg: int) -> list[tuple]:
+    xs, ys = transform("EPSG:4326", f"EPSG:{epsg}",
                        [c[0] for c in coordinates], [c[1] for c in coordinates])
     return list(zip(xs, ys))
 
@@ -80,13 +81,14 @@ def off_trail(points: dict, osm: dict, bbox: tuple) -> dict:
     trails = [f["geometry"]["coordinates"] for f in lines if not f["properties"]["walkway"]]
     if not inside or not ways or not trails:
         return {"type": "FeatureCollection", "features": []}
-    every_way = STRtree([LineString(_to_metres(way)) for way in ways])
-    every_trail = STRtree([LineString(_to_metres(trail)) for trail in trails])
+    epsg = utm_epsg((west + east) / 2, (south + north) / 2)
+    every_way = STRtree([LineString(_to_metres(way, epsg)) for way in ways])
+    every_trail = STRtree([LineString(_to_metres(trail, epsg)) for trail in trails])
 
     spots, kept = [], {}
     # The most accurate observation of a place stands for it.
     inside.sort(key=lambda f: f["properties"]["accuracy_m"])
-    positions = _to_metres([f["geometry"]["coordinates"] for f in inside])
+    positions = _to_metres([f["geometry"]["coordinates"] for f in inside], epsg)
     for feature, position in zip(inside, positions):
         here = Point(position)
         if every_way.query_nearest(here, return_distance=True)[1][0] <= OFF_WAY_METRES:

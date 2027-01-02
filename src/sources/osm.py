@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+
+import httpx
+
 from .base import SourceResult, get, plural
 from .trails import Trail
 
@@ -11,6 +15,9 @@ ATTRIBUTION = "© OpenStreetMap contributors (ODbL)"
 URL = "https://api.openstreetmap.org/api/0.6/map.json"
 WALKABLE = {"path", "footway", "track", "bridleway", "steps"}
 PAVED = {"concrete", "asphalt", "paving_stones", "paved"}
+# The API refuses a box holding more than 50,000 nodes, so a refused box is asked for in quarters.
+MAX_QUARTERINGS = 3
+PAUSE_SECONDS = 1
 
 
 def _is_walkway(tags: dict) -> bool:
@@ -79,10 +86,29 @@ def parse(payload: dict) -> dict:
             "road_names": road_names}
 
 
+def _quarters(box: tuple) -> list[tuple]:
+    west, south, east, north = box
+    x, y = round((west + east) / 2, 6), round((south + north) / 2, 6)
+    return [(west, south, x, y), (x, south, east, y), (west, y, x, north), (x, y, east, north)]
+
+
+async def _elements(client, box: tuple, depth: int = 0) -> dict:
+    """Everything in the box, keyed so that what two tiles share is kept once."""
+    try:
+        response = await get(client, URL, params={"bbox": ",".join(str(v) for v in box)})
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code != 400 or depth >= MAX_QUARTERINGS:
+            raise
+        found = {}
+        for quarter in _quarters(box):
+            await asyncio.sleep(PAUSE_SECONDS)
+            found |= await _elements(client, quarter, depth + 1)
+        return found
+    return {(e["type"], e["id"]): e for e in response.json()["elements"]}
+
+
 async def fetch(client, trail: Trail) -> SourceResult:
-    bbox = ",".join(str(v) for v in trail.bbox)
-    response = await get(client, URL, params={"bbox": bbox})
-    data = parse(response.json())
+    data = parse({"elements": list((await _elements(client, trail.bbox)).values())})
     lines = [
         f for f in data["features"]
         if f["geometry"]["type"] == "LineString" and not f["properties"]["walkway"]

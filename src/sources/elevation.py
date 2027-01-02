@@ -15,8 +15,7 @@ KEY = "elevation"
 LABEL = "Elevation"
 ATTRIBUTION = "USGS 3DEP"
 SERVICE = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer"
-UTM_12N = 26912
-CELL_METRES = 5
+CELL_METRES = 10
 FILE_NAME = "dem.tif"
 
 
@@ -37,11 +36,11 @@ def parse(tiff: bytes) -> dict:
 
 async def fetch(client, trail: Trail, folder: Path | None = None) -> SourceResult:
     folder = folder or Path("data/trails") / trail.slug
-    west, south, east, north = transform_bounds("EPSG:4326", f"EPSG:{UTM_12N}", *trail.bbox)
+    west, south, east, north = transform_bounds("EPSG:4326", f"EPSG:{trail.epsg}", *trail.bbox)
     response = await get(client, f"{SERVICE}/exportImage", params={
         "bbox": f"{west},{south},{east},{north}",
-        "bboxSR": UTM_12N,
-        "imageSR": UTM_12N,
+        "bboxSR": trail.epsg,
+        "imageSR": trail.epsg,
         "size": f"{round((east - west) / CELL_METRES)},{round((north - south) / CELL_METRES)}",
         "format": "tiff",
         "pixelType": "F32",

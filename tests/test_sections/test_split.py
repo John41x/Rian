@@ -138,8 +138,10 @@ def test_a_line_off_the_elevation_grid_has_unknown_climb_not_zero():
 
 def test_the_real_trail_map_loses_nothing():
     folder = Path("data/trails/cathedral-rock")
-    if not ((folder / "trails.json").exists() and (folder / "dem.tif").exists()):
-        pytest.skip("Cathedral Rock has not been loaded")
+    if not ((folder / "trails.json").exists() and (folder / "dem.tif").exists()
+            and json.loads((folder / "elevation.json").read_text()).get("box")
+            == list(CATHEDRAL_ROCK.bbox)):
+        pytest.skip("Cathedral Rock has not been loaded for its present map area")
     features = json.loads((folder / "trails.json").read_text())["data"]["features"]
     segments, _ = _segments(features, map_box(CATHEDRAL_ROCK))
     before = sum(_length(list(segment)) for segment in segments)

@@ -43,6 +43,7 @@ class SourceResult:
     fetched_at: str = field(default_factory=now_iso)
     error: str | None = None
     stale: bool = False
+    box: list | None = None  # the map area it was fetched for
 
 
 def new_client(**kwargs) -> httpx.AsyncClient:
