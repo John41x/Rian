@@ -11,6 +11,12 @@ It started with getting lost on Cathedral Rock in Sedona, so that is the first m
 - **Rescuer** (Android phone): where am I going, what has been covered, add a clue.
 - **Search leader** (laptop): what to search next, who is free, what changed.
 
+These are two products on one service, not one layout at two sizes. The website is for
+someone at a desk: large map, details side by side, mouse and keyboard. The phone app is
+for someone on the trail: one hand, gloves, glare or darkness, little battery and often no
+signal. They share the data, the map style and the wording, and nothing else has to match.
+The website isn't designed for phones.
+
 ## Proof of concept: Cathedral Rock, Sedona
 
 - Location: 34.8200, -111.7932, Yavapai County.
@@ -56,7 +62,7 @@ real photo was sent.
 
 The screen answers one question: **where do I look next?**
 
-- The map fills the screen. The phone has one bottom sheet, the laptop one side panel.
+- The map fills the screen. The app has one bottom sheet, the website one side panel.
 - One primary action per screen. At most three facts show before you expand anything.
 - Touch targets are at least 48dp with 8dp between them; main actions are 64dp.
 - Plain words: "Searched 20 min ago", not "POD 0.6".
