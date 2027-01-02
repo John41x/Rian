@@ -45,5 +45,5 @@ before the next one starts.
 | | Ticket | You can see | Status |
 | --- | --- | --- | --- |
 | T-15 | Command map | Run a search from a laptop | done |
-| T-16 | Practice search driven only by replayed GPS | One command runs it | doing |
+| T-16 | Practice search driven only by replayed GPS | One command runs it | done |
 | T-18 | Public replay and write-up | A link anyone can open | todo |

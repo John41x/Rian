@@ -124,10 +124,26 @@ $ANDROID_HOME/platform-tools/adb shell cmd connectivity airplane-mode enable   #
 $ANDROID_HOME/platform-tools/adb shell input keyevent KEYCODE_SLEEP             # lock the screen
 ```
 
+## A practice search
+
+One command runs a whole search on one to three running virtual phones that have the app
+installed. It needs a leader's sign-in and no search already open.
+
+```bash
+RIAN_EMAIL=... RIAN_PASSWORD=... python practice/run.py --url http://127.0.0.1:8140
+```
+
+- Only the GPS is simulated, walking along the mapped trails at 1.4 m/s. The script presses the
+  app's real buttons and acts as the leader through the API.
+- The hiker's spot is known only to the script. The default is close by, so that a run takes
+  about 20 minutes; it says nothing about how good the chances are. Choose another with `--hiker`.
+- It clears Rian's data on those virtual phones first. Keep the computer awake (`caffeinate -i` on
+  a Mac).
+
 ## Test it
 
 ```bash
-ruff check src tests
+ruff check src tests practice
 pytest
 (cd web && npm run typecheck)
 (cd phone && npm run typecheck)
@@ -142,6 +158,7 @@ Tests that need the database are skipped when none is reachable. In CI they fail
 | `src/app.py` | The one web app |
 | `src/sources/` | One small module per data source |
 | `web/` | The map page (Vite, React, TypeScript) |
+| `practice/` | A whole search run by one command on virtual phones |
 | `phone/` | The rescuer's Android app (Expo, TypeScript, MapLibre) |
 | `src/auth/` | Users, tokens and roles |
 | `src/incidents/` | The incident log |
