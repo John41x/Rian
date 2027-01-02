@@ -1,39 +1,26 @@
-"""Local web app that shows a trail's data on a map.
-
-    python -m uvicorn src.sources.server:app --port 8140
-"""
+"""Trail list, and loading a trail's data as a stream."""
 
 from __future__ import annotations
 
 import json
 from dataclasses import asdict
-from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 
 from .ingest import SOURCES, ingest
 from .trails import TRAILS
 
-STATIC = Path(__file__).parent / "static"
-
-app = FastAPI(title="Trail data")
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+router = APIRouter()
 
 
-@app.get("/")
-def page() -> FileResponse:
-    return FileResponse(STATIC / "index.html")
-
-
-@app.get("/api/trails")
+@router.get("/api/trails")
 def trails() -> list[dict]:
     sources = [{"key": source.KEY, "label": source.LABEL} for source, _ in SOURCES]
     return [asdict(trail) | {"sources": sources} for trail in TRAILS.values()]
 
 
-@app.get("/api/trails/{slug}/load")
+@router.get("/api/trails/{slug}/load")
 def load(slug: str) -> StreamingResponse:
     trail = TRAILS.get(slug)
     if trail is None:
@@ -46,9 +33,3 @@ def load(slug: str) -> StreamingResponse:
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache"})
-
-
-if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run(app, host="127.0.0.1", port=8140)

@@ -1,7 +1,9 @@
 // The side panel, and feeding source results into the map as they arrive.
 
-import { addOverlays, baseStyle, HIT_LAYERS, maplibregl, TRAIL_LAYERS } from "/static/map-style.js";
+import { addOverlays, baseStyle, HIT_LAYERS, maplibregl, TRAIL_LAYERS } from "./map-style.js";
 
+// Empty when the API serves this page itself; set by the build for other hosting.
+const API = document.querySelector('meta[name="rian-api-url"]').content;
 const TIME_ZONE = "America/Phoenix";
 const HOUR_MS = 3600000;
 const CHECKLIST_WORDS = { ok: "Done", empty: "Nothing to report", failed: "Didn't load" };
@@ -60,7 +62,7 @@ map.keyboard.disableRotation();
 map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
 map.addControl(new maplibregl.ScaleControl({ unit: "imperial" }), "bottom-right");
 const mapReady = new Promise((resolve) => map.once("load", resolve));
-const trailList = fetch("/api/trails").then((response) => (response.ok ? response.json() : null));
+const trailList = fetch(`${API}/api/trails`).then((response) => (response.ok ? response.json() : null));
 const overlaysReady = Promise.all([mapReady, trailList]).then(([, trails]) => {
   // One trail so far, so its focus way can be fixed when the layers are made.
   addOverlays(map, trails?.[0].focus_way);
@@ -420,7 +422,7 @@ function load(trail) {
     panelUp = true;
     loaded(trail);
   };
-  const stream = new EventSource(`/api/trails/${encodeURIComponent(trail.slug)}/load`);
+  const stream = new EventSource(`${API}/api/trails/${encodeURIComponent(trail.slug)}/load`);
   stream.addEventListener("source", (event) => {
     const result = JSON.parse(event.data);
     results[result.key] = result;

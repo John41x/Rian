@@ -1,0 +1,30 @@
+"""The web app: trail map, sign-in and health check.
+
+    python -m uvicorn src.app:app --port 8140
+"""
+
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from src.auth.routes import router as auth_router
+from src.config import settings
+from src.sources.routes import router as trail_router
+
+app = FastAPI(title="Rian")
+# Needed when the page is hosted somewhere else than this API.
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list,
+                   allow_methods=["*"], allow_headers=["*"])
+app.include_router(trail_router)
+app.include_router(auth_router)
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+# Last, so it only answers paths no route above has taken.
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "web", html=True))

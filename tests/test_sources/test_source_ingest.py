@@ -7,8 +7,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from src.app import app
 from src.sources import ingest as ingest_module
-from src.sources import server, weather
+from src.sources import weather
 from src.sources.base import SourceResult, get, new_client
 from src.sources.trails import CATHEDRAL_ROCK
 
@@ -110,7 +111,7 @@ async def test_no_trail_map_without_openstreetmap(tmp_path, monkeypatch):
 def test_load_streams_each_source_then_done(tmp_path, monkeypatch):
     use(monkeypatch, fake_source("weather", []), fake_source("water", [], fail=True))
     monkeypatch.setattr(ingest_module, "cache_folder", lambda trail: tmp_path)
-    response = TestClient(server.app).get("/api/trails/cathedral-rock/load")
+    response = TestClient(app).get("/api/trails/cathedral-rock/load")
     assert response.headers["content-type"].startswith("text/event-stream")
     events = [block.split("\n") for block in response.text.strip().split("\n\n")]
     assert [e[0] for e in events] == ["event: source", "event: source", "event: done"]
@@ -119,12 +120,12 @@ def test_load_streams_each_source_then_done(tmp_path, monkeypatch):
 
 
 def test_unknown_trail_is_404_and_list_and_page_work():
-    client = TestClient(server.app)
+    client = TestClient(app)
     assert client.get("/api/trails/nowhere/load").status_code == 404
     [trail] = client.get("/api/trails").json()
     assert (trail["slug"], trail["name"]) == ("cathedral-rock", "Cathedral Rock")
     assert client.get("/").status_code == 200
-    assert client.get("/static/app.js").status_code == 200
+    assert client.get("/app.js").status_code == 200
 
 
 async def test_a_trail_map_cached_without_roads_is_fetched_again(tmp_path, monkeypatch):
