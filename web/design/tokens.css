@@ -1,0 +1,41 @@
+/* Design tokens beyond the product's: the likelihood scale and the night look. */
+:root {
+  --like-1: #FDE2B3;
+  --like-2: #F8A15A;
+  --like-3: #E0544B;
+  --like-4: #9C2A5B;
+  --like-5: #4B1248;
+  --surface: var(--paper);
+  --casing: #FFFFFF;
+  --hatch: #22262A;
+  --hatch-halo: #FFFFFF;
+  --edge: rgb(34 38 42 / 0);
+  --fill-strength: 1;
+  --ahead: var(--focus);
+  --action: var(--trail);
+  --action-ink: var(--paper);
+  --action-line: var(--trail);
+}
+
+/* Night: every text colour is at least 7:1 on --paper. */
+:root[data-look="night"] {
+  --paper: #0B0C0B;
+  --surface: #0B0C0B;
+  --ink: #DDD6C8;
+  --muted: #A8A193;
+  --line: #2A2925;
+  --trail: #7FB6A1;
+  --water: #12232A;
+  --warn: #E0A84E;
+  --focus: #5C9DF5;
+  --casing: #000000;
+  --hatch: #000000;
+  --hatch-halo: #DDD6C8;
+  --edge: #6E685E;
+  --fill-strength: 0.7;
+  --ahead: #2A5591;
+  --action: #1B352C;
+  --action-ink: #EEE8DB;
+  --action-line: #4B7C6A;
+  color-scheme: dark;
+}

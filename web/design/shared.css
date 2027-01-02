@@ -1,0 +1,73 @@
+body { font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+section { border: 0; margin: 0; padding: 0; }
+p, h1, h2, h3 { margin: 0; }
+.notice-line { font-size: 13px; color: var(--muted); }
+
+/* Buttons that lead to screens not designed yet. */
+[aria-disabled="true"] { cursor: default; }
+
+.map-box { position: relative; width: 100%; height: 100%; }
+.map-failed { position: absolute; top: 16px; left: 16px; right: 16px; color: var(--warn); }
+
+/* Profile */
+.profile { width: 100%; }
+.profile svg { display: block; overflow: visible; font-size: 13px; fill: var(--ink); }
+.profile .fill { stroke: var(--edge); stroke-width: 1; fill-opacity: var(--fill-strength); }
+.profile .ground { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; pointer-events: none; }
+.profile .cut { stroke: var(--surface); stroke-width: 3; }
+.profile .outline { fill: none; stroke: none; }
+.profile .bar { stroke: transparent; stroke-width: 4; }
+.profile .percent { font-size: 17px; font-weight: 600; }
+.profile .section-name, .profile .ends { fill: var(--muted); }
+.profile .hatch-under { fill: var(--hatch-halo); opacity: 0.6; }
+.profile .hatch-over { fill: var(--hatch); opacity: 0.7; }
+.profile [role="button"] { cursor: pointer; outline: none; }
+.profile .hovered .bar { stroke: var(--muted); }
+.profile .selected .bar { stroke: var(--focus); }
+.profile .selected .outline { stroke: var(--focus); stroke-width: 3; }
+.profile .selected .section-name { fill: var(--ink); font-weight: 600; }
+.profile [role="button"]:focus-visible .outline { stroke: var(--focus); stroke-width: 3; stroke-dasharray: 5 3; }
+.profile [role="button"]:focus-visible .bar { stroke: var(--focus); }
+.profile .seen, .profile .dot { pointer-events: none; }
+.profile .seen line { stroke: var(--ink); stroke-width: 2.5; }
+.profile .seen text, .profile .dot text {
+  paint-order: stroke; stroke: var(--surface); stroke-width: 3; stroke-linejoin: round;
+}
+.profile .dot circle { fill: var(--ink); stroke: var(--surface); stroke-width: 2; }
+.profile .dot text, .profile .seen text { font-weight: 600; }
+.profile .dot.me circle { fill: var(--focus); stroke: #FFFFFF; stroke-width: 2.5; }
+
+.profile .walked { fill: var(--focus); fill-opacity: 0.22; }
+.profile .ahead { fill: var(--ahead); }
+.profile .progress text { font-size: 17px; font-weight: 600; }
+
+/* Things on the map */
+.mark { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1.25; }
+.mark span { padding: 3px 8px; border-radius: 6px; background: var(--surface); box-shadow: var(--shadow); }
+.mark b { display: block; font-weight: 600; white-space: nowrap; }
+.mark small { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.mark i { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); border: 2.5px solid var(--casing); box-shadow: 0 0 0 1px var(--ink); }
+.mark.lost i { background: var(--casing); border: 3px solid var(--ink); box-shadow: 0 0 0 2px var(--casing); }
+.person.maplibregl-marker-anchor-top { flex-direction: column; gap: 4px; }
+.person.maplibregl-marker-anchor-right { flex-direction: row-reverse; }
+.person.maplibregl-marker-anchor-top span { text-align: center; }
+.person.maplibregl-marker-anchor-right span { text-align: right; }
+.seen-here span { text-align: right; }
+.seen-here i { width: 18px; height: 4px; border: 0; border-radius: 0; box-shadow: 0 0 0 2px var(--casing); }
+.mark.tag {
+  padding: 4px 10px 4px 8px; font: 600 17px/1.2 Inter, system-ui, sans-serif; color: var(--ink);
+  background: var(--surface); border: 2px solid transparent; border-radius: 6px; box-shadow: var(--shadow); cursor: pointer;
+}
+.mark.tag.first { padding: 8px 16px 8px 12px; font-size: 28px; gap: 10px; }
+.mark.tag.first i { width: 14px; height: 30px; }
+.mark.tag i { width: 10px; height: 20px; border: 1px solid var(--edge); border-radius: 2px; box-shadow: none; }
+.mark.tag.hovered { border-color: var(--muted); }
+.mark.tag.selected { border-color: var(--focus); z-index: 2; }
+.mark.tag:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.mark.you i { width: 22px; height: 22px; background: var(--focus); border: 3px solid #FFFFFF; box-shadow: 0 0 0 8px rgb(92 157 245 / 0.28); }
+.mark.goal i { width: 12px; height: 12px; background: var(--casing); border: 3px solid var(--focus); box-shadow: none; }
+.mark.goal, .mark.mate { pointer-events: none; }
+
+:root[data-look="night"] .maplibregl-ctrl-attrib { background: var(--paper); }
+:root[data-look="night"] .maplibregl-ctrl-attrib a { color: var(--muted); }
+:root[data-look="night"] .maplibregl-ctrl-attrib-button { filter: invert(0.8); }

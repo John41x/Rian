@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc",
-    "build": "tsc && vite build"
+    "build": "tsc && vite build",
+    "build:design": "tsc -p design && vite build -c design/vite.config.ts"
   },
   "dependencies": {
     "@fontsource/inter": "5.2.8",
