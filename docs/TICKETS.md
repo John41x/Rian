@@ -20,7 +20,7 @@ before the next one starts.
 | | Ticket | You can see | Status |
 | --- | --- | --- | --- |
 | T-05 | Split trails into sections, store in PostGIS | Tap any stretch of trail | done |
-| T-06 | Chance per section, with reasons | Enter a last-seen point and the map colours in | doing |
+| T-06 | Chance per section, with reasons | Enter a last-seen point and the map colours in | done |
 | T-07 | Score against real lost-hiker cases | Scorecard next to plain circles | done |
 
 ## Rescuer app
