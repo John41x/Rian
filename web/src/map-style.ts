@@ -1,28 +1,33 @@
 // The map: a recoloured OpenFreeMap base, relief, contours and our own trail layers.
 
-import * as maplibregl from "https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs";
+import type { ExpressionSpecification, FilterSpecification, LayerSpecification,
+  Map as MapLibre, StyleSpecification } from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
+import mlcontour from "maplibre-contour";
 
-export { maplibregl };
+maplibregl.setWorkerUrl(workerUrl);
 
 const BASE_STYLE = "https://tiles.openfreemap.org/styles/positron";
 const DEM_TILES = "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp";
 const FEET_PER_METRE = 3.28084;
 const FONT = ["Noto Sans Regular"];
-const EMPTY = { type: "FeatureCollection", features: [] };
+const EMPTY = { type: "FeatureCollection" as const, features: [] };
 
 const css = getComputedStyle(document.documentElement);
-const token = (name) => css.getPropertyValue(`--${name}`).trim();
+const token = (name: string) => css.getPropertyValue(`--${name}`).trim();
 
-const demSource = new window.mlcontour.DemSource({
+const demSource = new mlcontour.DemSource({
   url: DEM_TILES, encoding: "terrarium", maxzoom: 13, worker: true,
 });
 demSource.setupMaplibre(maplibregl);
 
-function recolour(layer) {
+function recolour(layer: LayerSpecification) {
   const { id, type } = layer;
-  const source = layer["source-layer"];
-  const paint = (layer.paint ??= {});
-  const hide = () => { layer.layout = { ...layer.layout, visibility: "none" }; };
+  const source = "source-layer" in layer ? layer["source-layer"] : undefined;
+  // Each layer type has its own paint keys; the checks below only set matching ones.
+  const paint = (layer.paint ??= {}) as Record<string, unknown>;
+  const hide = () => { layer.layout = { ...layer.layout, visibility: "none" } as typeof layer.layout; };
 
   if (id.includes("path") || id.includes("shield")) hide();
   else if (type === "background") paint["background-color"] = token("paper");
@@ -41,18 +46,18 @@ function recolour(layer) {
   }
 }
 
-export async function baseStyle() {
+export async function baseStyle(): Promise<StyleSpecification> {
   const response = await fetch(BASE_STYLE);
   if (!response.ok) throw new Error(`Base map: ${response.status}`);
-  const style = await response.json();
+  const style: StyleSpecification = await response.json();
   style.layers.forEach(recolour);
   return style;
 }
 
-function triangle(colour) {
+function triangle(colour: string) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 24;
-  const pen = canvas.getContext("2d");
+  const pen = canvas.getContext("2d")!;
   pen.fillStyle = colour;
   pen.beginPath();
   pen.moveTo(12, 3);
@@ -62,7 +67,7 @@ function triangle(colour) {
   return pen.getImageData(0, 0, 24, 24);
 }
 
-function addRelief(map) {
+function addRelief(map: MapLibre) {
   map.addSource("dem", {
     type: "raster-dem",
     tiles: [demSource.sharedDemProtocolUrl],
@@ -114,14 +119,16 @@ function addRelief(map) {
 }
 
 // official is true, false, or null when the Forest Service map could not be checked.
-const OFFICIAL = ["==", ["get", "official"], true];
-const UNOFFICIAL = ["==", ["get", "official"], false];
-const UNKNOWN = ["==", ["get", "official"], null];
-const TRAIL_LINES = ["==", ["geometry-type"], "LineString"];
-const WALKWAY = ["==", ["get", "walkway"], true];
-const round = { "line-cap": "round", "line-join": "round" };
+const OFFICIAL: ExpressionSpecification = ["==", ["get", "official"], true];
+const UNOFFICIAL: ExpressionSpecification = ["==", ["get", "official"], false];
+const UNKNOWN: ExpressionSpecification = ["==", ["get", "official"], null];
+const TRAIL_LINES: ExpressionSpecification = ["==", ["geometry-type"], "LineString"];
+const WALKWAY: ExpressionSpecification = ["==", ["get", "walkway"], true];
+const round = { "line-cap": "round", "line-join": "round" } as const;
 
-export const TRAIL_LAYERS = {
+export type TrailKind = "official" | "informal" | "unknown" | "people";
+
+export const TRAIL_LAYERS: Record<TrailKind, string[]> = {
   official: ["trail-official", "casing-official", "name-official"],
   informal: ["trail-informal", "casing-informal", "name-informal"],
   unknown: ["trail-unknown", "casing-unknown", "name-unknown"],
@@ -130,11 +137,13 @@ export const TRAIL_LAYERS = {
 export const HIT_LAYERS = ["hit-official", "hit-informal", "hit-unknown", "hit-focus"];
 
 // Widths are given at zoom 14 and thin out when zoomed out, so lines don't clump.
-const byZoom = (width) => [
+const byZoom = (width: number): ExpressionSpecification => [
   "interpolate", ["linear"], ["zoom"], 11, width * 0.4, 14, width, 16, width * 1.35,
 ];
 
-function addLine(map, id, filter, colour, width, paint = {}, layout = round, before = undefined) {
+function addLine(map: MapLibre, id: string, filter: FilterSpecification,
+  colour: string | ExpressionSpecification, width: number, paint: object = {},
+  layout: object = round, before?: string) {
   map.addLayer({
     id, type: "line", source: "trails", filter, layout,
     paint: { "line-color": colour, "line-width": byZoom(width), ...paint },
@@ -142,31 +151,30 @@ function addLine(map, id, filter, colour, width, paint = {}, layout = round, bef
 }
 
 // A wide invisible line so a trail is easy to point at.
-function addHit(map, id, filter) {
+function addHit(map: MapLibre, id: string, filter: FilterSpecification) {
   map.addLayer({
     id, type: "line", source: "trails", filter,
     paint: { "line-width": 24, "line-opacity": 0 },
   });
 }
 
-function addName(map, id, filter, colour,
-  { font = FONT, size = 12, offset = -0.9 } = {}) {
+function addName(map: MapLibre, id: string, filter: FilterSpecification, colour: string) {
   map.addLayer({
     id, type: "symbol", source: "trails", filter, minzoom: 13,
     layout: {
       "symbol-placement": "line",
       "text-field": ["get", "name"],
-      "text-font": font,
-      "text-size": size,
-      "text-offset": [0, offset],
+      "text-font": FONT,
+      "text-size": 12,
+      "text-offset": [0, -0.9],
       "text-max-angle": 60,
     },
     paint: { "text-color": colour, "text-halo-color": token("paper"), "text-halo-width": 2 },
   });
 }
 
-function addTrails(map, focusWay) {
-  const firstLabel = map.getStyle().layers.find((l) => l.type === "symbol" && l.id.startsWith("water")).id;
+function addTrails(map: MapLibre, focusWay: number | undefined) {
+  const firstLabel = map.getStyle().layers.find((l) => l.type === "symbol" && l.id.startsWith("water"))!.id;
   for (const name of ["trails", "peaks", "traces", "spots", "fires", "focus-label"]) {
     map.addSource(name, { type: "geojson", data: EMPTY });
   }
@@ -183,15 +191,15 @@ function addTrails(map, focusWay) {
   addLine(map, "walkways", ["all", TRAIL_LINES, WALKWAY], token("muted"), 1,
     { "line-opacity": 0.5 }, round, firstLabel);
 
-  const isFocus = ["==", ["get", "id"], focusWay];
-  const others = ["all", TRAIL_LINES, ["!", WALKWAY], ["!", isFocus]];
-  const kinds = [
+  const isFocus: ExpressionSpecification = ["==", ["get", "id"], focusWay ?? null];
+  const others: ExpressionSpecification = ["all", TRAIL_LINES, ["!", WALKWAY], ["!", isFocus]];
+  const kinds: [string, ExpressionSpecification, string, number, number][] = [
     ["unknown", UNKNOWN, token("muted"), 2.25, 0.85],
     ["informal", UNOFFICIAL, token("informal"), 2, 0.9],
     ["official", OFFICIAL, token("trail"), 2.25, 0.85],
   ];
   for (const [kind, status, colour, width, opacity] of kinds) {
-    const filter = [...others, status];
+    const filter: ExpressionSpecification = ["all", others, status];
     const dashed = kind === "informal";
     addLine(map, `casing-${kind}`, filter, "#FFFFFF", width + 2, { "line-opacity": 0.7 }, round, firstLabel);
     addLine(map, `trail-${kind}`, filter, colour, width,
@@ -213,12 +221,12 @@ function addTrails(map, focusWay) {
   }, firstLabel);
 
   // The chosen trail goes on top of everything and stays on whatever is toggled.
-  const focus = ["all", TRAIL_LINES, isFocus];
+  const focus: ExpressionSpecification = ["all", TRAIL_LINES, isFocus];
   addLine(map, "casing-focus", focus, "#FFFFFF", 8.5);
   // Styled by its own status: solid when official or unchecked, dashed when not.
-  addLine(map, "trail-focus", [...focus, ["!=", ["get", "official"], false]],
+  addLine(map, "trail-focus", ["all", focus, ["!=", ["get", "official"], false]],
     ["case", OFFICIAL, token("trail"), token("muted")], 4.5);
-  addLine(map, "trail-focus-informal", [...focus, UNOFFICIAL], token("informal"), 4.5,
+  addLine(map, "trail-focus-informal", ["all", focus, UNOFFICIAL], token("informal"), 4.5,
     { "line-dasharray": [3, 1.2] }, { "line-join": "round" });
   addHit(map, "hit-focus", focus);
 
@@ -267,7 +275,7 @@ function addTrails(map, focusWay) {
   });
 }
 
-export function addOverlays(map, focusWay) {
+export function addOverlays(map: MapLibre, focusWay: number | undefined) {
   addRelief(map);
   addTrails(map, focusWay);
 }

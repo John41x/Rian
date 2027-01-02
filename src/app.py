@@ -26,5 +26,8 @@ def health() -> dict:
     return {"status": "ok"}
 
 
+# The built page (cd web && npm run build). The API runs without it.
 # Last, so it only answers paths no route above has taken.
-app.mount("/", StaticFiles(directory=Path(__file__).parent / "web", html=True))
+PAGE = Path(__file__).parent.parent / "web" / "dist"
+if PAGE.is_dir():
+    app.mount("/", StaticFiles(directory=PAGE, html=True))
