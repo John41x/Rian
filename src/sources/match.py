@@ -1,0 +1,64 @@
+"""Mark each OpenStreetMap trail as on the Forest Service map or not.
+
+Both sets of lines are projected to UTM zone 12N (EPSG:26912) with the PROJ
+library bundled in rasterio, so distances are in metres.
+"""
+
+from __future__ import annotations
+
+from rasterio.warp import transform
+from shapely.geometry import LineString
+from shapely.ops import unary_union
+
+NEAR_METRES = 25
+MIN_SHARE = 0.6
+METRES_PER_MILE = 1609.344
+
+
+def to_metres(coordinates: list) -> LineString:
+    xs, ys = transform("EPSG:4326", "EPSG:26912",
+                       [c[0] for c in coordinates], [c[1] for c in coordinates])
+    return LineString(zip(xs, ys))
+
+
+def _official_zones(forest: dict) -> list[tuple]:
+    """A 25 m zone around each Forest Service line, with its trail number."""
+    zones = []
+    for feature in forest["features"]:
+        geometry = feature["geometry"]
+        parts = geometry["coordinates"]
+        if geometry["type"] == "LineString":
+            parts = [parts]
+        for part in parts:
+            if len(part) > 1:
+                zones.append((to_metres(part).buffer(NEAR_METRES), feature["properties"]["number"]))
+    return zones
+
+
+def match(osm: dict, forest: dict | None) -> dict:
+    """Copy the OSM collection, adding `official`, `official_number` and `length_miles`.
+
+    With no Forest Service data, `official` is None: unknown, not unofficial.
+    """
+    zones = _official_zones(forest) if forest is not None else []
+    everything = unary_union([zone for zone, _ in zones])
+    features = []
+    for feature in osm["features"]:
+        if feature["geometry"]["type"] != "LineString":
+            features.append(feature)
+            continue
+        line = to_metres(feature["geometry"]["coordinates"])
+        official, number = None, None
+        if forest is not None:
+            official = bool(
+                line.length and line.intersection(everything).length / line.length >= MIN_SHARE
+            )
+        if official:
+            _, number = max(zones, key=lambda z: line.intersection(z[0]).length)
+        properties = feature["properties"] | {
+            "official": official,
+            "official_number": number,
+            "length_miles": round(line.length / METRES_PER_MILE, 3),
+        }
+        features.append(feature | {"properties": properties})
+    return {"type": "FeatureCollection", "features": features}
