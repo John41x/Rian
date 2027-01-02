@@ -1,6 +1,6 @@
 """Fetch every source for a trail, keeping a cached copy of each.
 
-    python -m src.sources.ingest castle-rock
+    python -m src.sources.ingest cathedral-rock
 """
 
 from __future__ import annotations

@@ -15,9 +15,13 @@ MISSING = -999999
 
 
 def _title(site_name: str) -> str:
-    """"DRY BEAVER CREEK NEAR RIMROCK, AZ" in title case, keeping the state code."""
-    place, comma, state = site_name.partition(", ")
-    return capwords(place) + comma + state
+    """"OAK CREEK NEAR SEDONA, AZ" written normally: "Oak Creek near Sedona"."""
+    place = capwords(site_name.partition(", ")[0])
+    return place.replace(" Near ", " near ").replace(" Nr ", " near ")
+
+
+def _flow(cfs: float) -> str:
+    return f"{cfs:.0f}" if cfs >= 10 else f"{cfs:g}"
 
 
 def parse(payload: dict) -> dict | None:
@@ -45,5 +49,5 @@ async def fetch(client, trail: Trail) -> SourceResult:
     if data is None:
         return SourceResult(KEY, LABEL, "empty", "The creek gauge has no current reading",
                             None, ATTRIBUTION, page)
-    return SourceResult(KEY, LABEL, "ok", f"{data['cfs']:g} cubic feet per second",
+    return SourceResult(KEY, LABEL, "ok", f"{_flow(data['cfs'])} cubic feet per second",
                         data, ATTRIBUTION, page)

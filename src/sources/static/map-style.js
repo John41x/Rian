@@ -188,7 +188,7 @@ function addTrails(map, focusWay) {
   const others = ["all", TRAIL_LINES, ["!", WALKWAY], ["!", isFocus]];
   const kinds = [
     ["unknown", UNKNOWN, token("muted"), 2.25, 0.85],
-    ["informal", UNOFFICIAL, token("informal"), 1.75, 0.75],
+    ["informal", UNOFFICIAL, token("informal"), 2, 0.9],
     ["official", OFFICIAL, token("trail"), 2.25, 0.85],
   ];
   for (const [kind, status, colour, width, opacity] of kinds) {
@@ -217,7 +217,10 @@ function addTrails(map, focusWay) {
   // The chosen trail goes on top of everything and stays on whatever is toggled.
   const focus = ["all", TRAIL_LINES, isFocus];
   addLine(map, "casing-focus", focus, "#FFFFFF", 8.5);
-  addLine(map, "trail-focus", focus, token("informal"), 4.5,
+  // Styled by its own status: solid when official or unchecked, dashed when not.
+  addLine(map, "trail-focus", [...focus, ["!=", ["get", "official"], false]],
+    ["case", OFFICIAL, token("trail"), token("muted")], 4.5);
+  addLine(map, "trail-focus-informal", [...focus, UNOFFICIAL], token("informal"), 4.5,
     { "line-dasharray": [3, 1.2] }, { "line-join": "round" });
   addHit(map, "hit-focus", focus);
 
@@ -238,8 +241,9 @@ function addTrails(map, focusWay) {
       "text-field": ["get", "label"],
       "text-font": FONT,
       "text-size": 12,
-      "text-anchor": "top",
-      "text-offset": [0, 0.6],
+      // Below and to the left, clear of the trail that climbs past the peak's east side.
+      "text-anchor": "top-right",
+      "text-offset": [0.3, 0.5],
       "text-optional": true,
       // Named peaks win the space over unnamed high points.
       "symbol-sort-key": ["case", ["has", "name"], 0, 1],

@@ -2,8 +2,6 @@
 
 import { addOverlays, baseStyle, HIT_LAYERS, maplibregl, TRAIL_LAYERS } from "/static/map-style.js";
 
-// Opening view per trail, [west, south], [east, north]. Others open on their whole box.
-const OPENING_VIEWS = { "castle-rock": [[-111.7765, 34.7895], [-111.7605, 34.8030]] };
 const TIME_ZONE = "America/Phoenix";
 const STORIES_SHOWN = 4;
 const HOUR_MS = 3600000;
@@ -50,7 +48,7 @@ const clock = (iso) => format(iso, { hour: "numeric", minute: "2-digit" });
 const map = new maplibregl.Map({
   container: "map",
   style: await baseStyle(),
-  center: [-111.765, 34.798],
+  center: [-111.79, 34.82],
   zoom: 12,
   maxPitch: 0,
   dragRotate: false,
@@ -73,12 +71,10 @@ const overlaysReady = Promise.all([mapReady, trailList]).then(([, trails]) => {
 });
 
 function frame(trail) {
-  const [west, south, east, north] = trail.bbox;
-  const bounds = OPENING_VIEWS[trail.slug] ?? [[west, south], [east, north]];
   const padding = phone.matches
     ? { top: 24, left: 24, right: 24, bottom: Math.round(window.innerHeight * 0.45) + 24 }
     : { top: 40, bottom: 40, right: 40, left: 360 + 56 };
-  map.fitBounds(bounds, { padding, duration: 0 });
+  map.fitBounds(trail.view, { padding, duration: 0 });
 }
 
 // --- Popups ---
@@ -271,6 +267,8 @@ function fireWarnings(fires) {
   });
 }
 
+const flow = (cfs) => (cfs >= 10 ? Math.round(cfs) : cfs);
+
 function rightNow() {
   const { weather, daylight, water, fires } = results;
   return el("section", { id: "right-now" },
@@ -281,7 +279,7 @@ function rightNow() {
       : missing(daylight, "Daylight"),
     // The creek's age is that of the gauge reading, not of our request for it.
     water?.data
-      ? fact(`${water.data.name}: ${water.data.cfs} cubic feet per second`,
+      ? fact(`${water.data.name}: ${flow(water.data.cfs)} cubic feet per second`,
         { ...water, fetched_at: water.data.time }, "USGS gauge reading")
       : missing(water, "Creek flow"),
   );
@@ -365,7 +363,7 @@ function news(trail) {
   }
   const { nearby, region } = result.data;
   section.append(...(nearby.length ? stories(nearby)
-    : [el("p", { textContent: "No recent headlines name this trail's landmarks" })]));
+    : [el("p", { textContent: `No incident headlines name ${trail.name} in the past five years` })]));
   section.append(origin(result, "Google News"));
   if (region.length) {
     const elsewhere = collapsed(`Elsewhere around ${trail.region}`, ...stories(region));
