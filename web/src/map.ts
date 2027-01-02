@@ -10,7 +10,6 @@ import { addOverlays, baseStyle, HIT_LAYERS, TRAIL_LAYERS, type TrailKind } from
 import type { Incident, Spot } from "./store";
 
 const FEET_PER_METRE = 3.28084;
-const phone = window.matchMedia("(max-width: 719px)");
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 export type Shown = Record<TrailKind, boolean>;
@@ -87,7 +86,6 @@ export interface MapController {
   setShown(shown: Shown): void;
   setMode(mode: Mode): void;
   visibleCentre(): Spot;
-  reveal(spot: Spot): void;
   setPins(incidents: Incident[], selected: string | null, onSelect: (id: string) => void): void;
   setDraft(spot: Spot | null, onMove: ((spot: Spot) => void) | null): void;
   openDetail(spot: Spot, content: HTMLElement, onDismiss: () => void): void;
@@ -187,9 +185,7 @@ export async function createMap(
   function visibleArea() {
     const { clientWidth: width, clientHeight: height } = container;
     const panel = document.getElementById("panel")!.getBoundingClientRect();
-    return phone.matches
-      ? { left: 0, width, height: panel.top, fullWidth: width, fullHeight: height }
-      : { left: panel.right, width: width - panel.right, height, fullWidth: width, fullHeight: height };
+    return { left: panel.right, width: width - panel.right, height, fullWidth: width };
   }
 
   // --- Incident pins ---
@@ -210,9 +206,7 @@ export async function createMap(
 
   return {
     frame(trail) {
-      const padding = phone.matches
-        ? { top: 24, left: 24, right: 24, bottom: Math.round(window.innerHeight * 0.45) + 24 }
-        : { top: 40, bottom: 40, right: 40, left: 360 + 56 };
+      const padding = { top: 40, bottom: 40, right: 40, left: 400 + 56 };
       map.fitBounds(trail.view, { padding, duration: 0 });
     },
 
@@ -281,17 +275,6 @@ export async function createMap(
       return { lat, lon: lng };
     },
 
-    // On a phone the form covers most of the map; keep the chosen spot in the strip above it.
-    reveal(spot) {
-      if (!phone.matches) return;
-      const area = visibleArea();
-      map.easeTo({
-        center: [spot.lon, spot.lat],
-        offset: [0, area.height / 2 + 24 - area.fullHeight / 2],
-        duration: calm.matches ? 0 : 500,
-      });
-    },
-
     setPins(incidents, selected, onSelect) {
       select = onSelect;
       for (const [id, marker] of pins) {
@@ -338,11 +321,10 @@ export async function createMap(
       // Put the pin low in the visible area, leaving room for the popup above it.
       const area = visibleArea();
       const x = area.left + area.width / 2;
-      const y = phone.matches ? area.height - 32 : area.height * 0.72;
       map.easeTo({
         center: at,
         zoom: Math.max(map.getZoom(), 15),
-        offset: [x - area.fullWidth / 2, y - area.fullHeight / 2],
+        offset: [x - area.fullWidth / 2, area.height * 0.22],
         duration: calm.matches ? 0 : 800,
       });
     },

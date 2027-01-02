@@ -4,7 +4,7 @@ import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { useEffect, useState } from "react";
 
 // Empty means the API serves this page itself. VITE_API_URL is set at build time.
-const API = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
+export const API = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
 
 export interface Trail {
   slug: string;
@@ -12,6 +12,7 @@ export interface Trail {
   area: string;
   links: [label: string, url: string][];
   focus_way: number;
+  bbox: [west: number, south: number, east: number, north: number];
   view: [[number, number], [number, number]];
   sources: { key: SourceKey; label: string }[];
 }

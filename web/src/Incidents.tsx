@@ -1,7 +1,7 @@
 // The incident list in the panel, and the detail shown in a pin's popup.
 
 import { useEffect, useRef, useState } from "react";
-import { dayAndTime, milesToLines } from "./format";
+import { ago, dayAndTime, milesToLines } from "./format";
 import type { Incident, User } from "./store";
 
 // The focus trail's name and line pieces, for "0.2 mi from ...".
@@ -16,9 +16,12 @@ function place({ spot }: Incident, trail: NearTrail | null) {
   return `, ${miles < 0.1 ? "less than 0.1" : miles.toFixed(1)} mi from ${trail.name}`;
 }
 
-export function Incidents({ user, incidents, trail, selected, fresh, onSignIn, onLog, onSelect }: {
+export function Incidents({ user, incidents, updated, failed, trail, selected, fresh,
+  onSignIn, onLog, onSelect }: {
   user: User | null;
   incidents: Incident[];
+  updated: number | null;
+  failed: boolean;
   trail: NearTrail | null;
   selected: string | null;
   fresh: string | null;
@@ -39,7 +42,16 @@ export function Incidents({ user, incidents, trail, selected, fresh, onSignIn, o
       ) : (
         <>
           <button id="log-incident" type="button" className="primary" onClick={onLog}>Log an incident</button>
-          {!incidents.length && <p className="small empty">No incidents logged yet</p>}
+          {failed && (
+            <p className="alert stale" role="status">
+              {updated
+                ? `Couldn't refresh, last updated ${ago(new Date(updated).toISOString())}`
+                : "Couldn't load incidents"}
+            </p>
+          )}
+          {!incidents.length && !(failed && !updated) && (
+            <p className="small empty">{updated ? "No incidents logged yet" : "Loading incidents"}</p>
+          )}
           <ul className="incidents">
             {incidents.map((incident) => (
               <li key={incident.id}>

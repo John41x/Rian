@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Cancel, StepHeading } from "./common";
 import { fromZoneInput, toZoneInput } from "./format";
-import type { NewIncident, Spot } from "./store";
+import { ApiError, type NewIncident, type Spot } from "./store";
 
 const LIMIT = 500;
 
 export interface Draft {
+  id: string;
   spot: Spot | null;
   report: string;
   reportedBy: string;
@@ -15,12 +16,13 @@ export interface Draft {
   whenEdited: boolean;
 }
 
-export const emptyDraft: Draft = { spot: null, report: "", reportedBy: "", when: "", whenEdited: false };
+export const emptyDraft: Draft = { id: "", spot: null, report: "", reportedBy: "", when: "", whenEdited: false };
 
-const typed = (draft: Draft) => !!(draft.report || draft.reportedBy || draft.whenEdited);
+export const typed = (draft: Draft) => !!(draft.report || draft.reportedBy || draft.whenEdited);
 
-export function PlaceStep({ draft, onCentre, onUse, onCancel }: {
+export function PlaceStep({ draft, refused, onCentre, onUse, onCancel }: {
   draft: Draft;
+  refused: string;
   onCentre: () => void;
   onUse: () => void;
   onCancel: () => void;
@@ -31,13 +33,13 @@ export function PlaceStep({ draft, onCentre, onUse, onCancel }: {
   useEffect(() => {
     if (fromButton && draft.spot) use.current?.focus();
   }, [fromButton, draft.spot]);
-  const verb = window.matchMedia("(max-width: 719px)").matches ? "Tap" : "Click";
 
   return (
     <>
       <StepHeading>Where did it happen?</StepHeading>
-      <p className="lead">{`${verb} the map to place the pin`}</p>
+      <p className="lead">Click the map to place the pin</p>
       <p className="small" role="status">{draft.spot ? "Pin placed. Drag it to adjust." : ""}</p>
+      {refused && <p className="error" role="alert">{refused}</p>}
       <div className="actions">
         {draft.spot && <button ref={use} type="button" className="primary" onClick={onUse}>Use this spot</button>}
         <button type="button" className="secondary" onClick={() => {
@@ -50,17 +52,30 @@ export function PlaceStep({ draft, onCentre, onUse, onCancel }: {
   );
 }
 
-export function IncidentForm({ draft, email, onChange, onSave, onChangeSpot, onCancel }: {
+// A 401 is handled by whoever saves: it moves to sign-in and keeps the draft.
+function notSaved(error: unknown) {
+  const kept = "Your report is still here.";
+  if (!(error instanceof ApiError)) return `Not saved. Try again. ${kept}`;
+  if (error.status === 0) return `Not saved: can't reach the server. ${kept}`;
+  if (error.status === 503) return `Not saved: the database is unavailable. ${kept}`;
+  if (error.status === 422) return `Not saved: ${error.message}. ${kept}`;
+  return `Not saved. Try again. ${kept}`;
+}
+
+export function IncidentForm({ draft, name, onChange, onSave, onChangeSpot, onCancel }: {
   draft: Draft;
-  email: string;
+  name: string;
   onChange: (changes: Partial<Draft>) => void;
-  onSave: (incident: NewIncident) => void;
+  onSave: (incident: NewIncident) => Promise<void>;
   onChangeSpot: () => void;
   onCancel: () => void;
 }) {
   const [errors, setErrors] = useState<{ report?: string; when?: string }>({});
+  const [failure, setFailure] = useState("");
+  const busy = useRef(false);
+  const [saving, setSaving] = useState(false);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const time = fromZoneInput(draft.when);
     const found: typeof errors = {};
@@ -73,12 +88,23 @@ export function IncidentForm({ draft, email, onChange, onSave, onChangeSpot, onC
       (event.currentTarget.elements.namedItem(first) as HTMLElement).focus();
       return;
     }
-    onSave({
-      report: draft.report.trim(),
-      reportedBy: draft.reportedBy.trim(),
-      occurredAt: new Date(time).toISOString(),
-      spot: draft.spot!,
-    });
+    if (busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    setFailure("");
+    try {
+      await onSave({
+        id: draft.id,
+        report: draft.report.trim(),
+        reportedBy: draft.reportedBy.trim(),
+        occurredAt: new Date(time).toISOString(),
+        spot: draft.spot!,
+      });
+    } catch (error) {
+      setFailure(notSaved(error));
+    }
+    busy.current = false;
+    setSaving(false);
   }
 
   return (
@@ -114,11 +140,18 @@ export function IncidentForm({ draft, email, onChange, onSave, onChangeSpot, onC
         <p id="when-zone" className="small">Sedona time (Arizona)</p>
         {errors.when && <p id="when-error" className="error">{errors.when}</p>}
       </div>
-      <p className="small logger">{`Logged by ${email}`}</p>
+      <p className="small logger">{`Logged by ${name}`}</p>
       <div className="actions">
-        <button type="submit" className="primary">Save incident</button>
-        <button type="button" className="secondary" onClick={onChangeSpot}>Change spot</button>
-        <Cancel typed={typed(draft)} onCancel={onCancel} />
+        {failure && <p className="error" role="alert">{failure}</p>}
+        <button type="submit" className="primary" aria-disabled={saving}>
+          {saving ? "Saving…" : "Save incident"}
+        </button>
+        {!saving && (
+          <>
+            <button type="button" className="secondary" onClick={onChangeSpot}>Change spot</button>
+            <Cancel typed={typed(draft)} onCancel={onCancel} />
+          </>
+        )}
       </div>
     </form>
   );

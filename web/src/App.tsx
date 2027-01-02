@@ -5,13 +5,14 @@ import { createPortal } from "react-dom";
 import { trailList, useTrailLoad, type Trail } from "./api";
 import { Header } from "./common";
 import { IncidentDetail, Incidents } from "./Incidents";
-import { emptyDraft, IncidentForm, PlaceStep, type Draft } from "./LogIncident";
+import { emptyDraft, IncidentForm, PlaceStep, typed, type Draft } from "./LogIncident";
 import type { MapController, Shown } from "./map";
 import { MapView } from "./MapView";
 import { SignIn } from "./SignIn";
-import { store, type Incident, type NewIncident, type Spot, type User } from "./store";
+import { ApiError, store, type Incident, type NewIncident, type Spot, type User } from "./store";
 import { toZoneInput } from "./format";
 import { Checklist, Chooser, Loaded } from "./TrailPanel";
+import { useIncidents } from "./useIncidents";
 
 type View = "main" | "signin" | "place" | "form";
 
@@ -22,11 +23,11 @@ export function App() {
   const [trail, setTrail] = useState<Trail | null>(null);
   const { results, panelUp, lost } = useTrailLoad(trail);
   const [shown, setShown] = useState<Shown>({ official: true, informal: true, unknown: true, people: true });
-  const [closed, setClosed] = useState(false);
 
   const [view, setView] = useState<View>("main");
-  const [user, setUser] = useState<User | null>(null);
-  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [user, setUser] = useState<User | null>(() => store.user());
+  const [notice, setNotice] = useState("");
+  const [refused, setRefused] = useState("");
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [selected, setSelected] = useState<string | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
@@ -46,10 +47,10 @@ export function App() {
     focusNext.current = null;
   });
 
+  // While logging, the stylesheet lets clicks through earlier pins to the map.
   useEffect(() => {
-    document.body.dataset.sheet = view;
-    document.body.classList.toggle("sheet-closed", closed);
-  }, [view, closed]);
+    document.body.dataset.view = view;
+  }, [view]);
 
   useEffect(() => {
     if (panelUp) content.current!.scrollTop = 0;
@@ -73,20 +74,44 @@ export function App() {
 
   useEffect(() => map?.setShown(shown), [map, shown]);
 
+  // A pin may only go where the API will take it.
+  const placeSpot = useCallback((spot: Spot) => {
+    if (!trail) return;
+    const [west, south, east, north] = trail.bbox;
+    const inside = west <= spot.lon && spot.lon <= east && south <= spot.lat && spot.lat <= north;
+    setRefused(inside ? "" : "That spot is outside this map");
+    // A new object even when refused, so a dragged pin goes back where it was.
+    setDraft((d) => ({ ...d, spot: inside ? spot : d.spot && { ...d.spot } }));
+  }, [trail]);
+
   useEffect(() => {
     if (!map) return;
-    const moveSpot = (spot: Spot) => setDraft((d) => ({ ...d, spot }));
-    if (view === "place") map.setMode({ name: "place", onPick: moveSpot });
+    if (view === "place") map.setMode({ name: "place", onPick: placeSpot });
     else map.setMode({ name: view === "form" ? "locked" : "browse" });
     const logging = view === "place" || view === "form";
-    map.setDraft(logging ? draft.spot : null, view === "place" ? moveSpot : null);
-    if (view === "form" && draft.spot) map.reveal(draft.spot);
-  }, [map, view, draft.spot]);
+    map.setDraft(logging ? draft.spot : null, view === "place" ? placeSpot : null);
+  }, [map, view, draft.spot, placeSpot]);
 
   const closeDetail = useCallback(() => {
     map?.closeDetail();
     setSelected(null);
   }, [map]);
+
+  // Kept so that signing in again returns to a half-written report.
+  const resume = useRef<View>("main");
+  const draftOwner = useRef<string | null>(null);
+  const { incidents, updated, failed, refresh, clear, setIncidents } =
+    useIncidents(user, trail?.slug, sessionEnded);
+
+  function sessionEnded() {
+    if (user) draftOwner.current = user.email;
+    resume.current = typed(draft) ? view === "signin" ? resume.current : view : "main";
+    store.signOut();
+    setUser(null);
+    clear();
+    setNotice("Your session ended. Sign in again");
+    show("signin");
+  }
 
   function showIncident(id: string) {
     const incident = incidents.find((i) => i.id === id);
@@ -111,28 +136,39 @@ export function App() {
   // --- Moving between screens ---
 
   function show(next: View, focus?: string) {
-    if (next !== "main") {
-      closeDetail();
-      setClosed(false);
-    }
+    if (next !== "main") closeDetail();
+    setRefused("");
     focusNext.current = focus ?? null;
     setView(next);
   }
 
   async function signIn(email: string, password: string) {
-    setUser(await store.signIn(email, password));
-    setIncidents(await store.listIncidents());
-    show("main", "sign-out");
+    const signedIn = await store.signIn(email, password);
+    setUser(signedIn);
+    setNotice("");
+    // A kept report belongs to whoever wrote it.
+    const theirs = !draftOwner.current || draftOwner.current === signedIn.email;
+    if (!theirs) setDraft(emptyDraft);
+    const back = theirs ? resume.current : "main";
+    draftOwner.current = null;
+    resume.current = "main";
+    show(back, back === "main" ? "sign-out" : undefined);
   }
 
   function signOut() {
     closeDetail();
+    store.signOut();
     setUser(null);
+    clear();
+    setDraft(emptyDraft);
     focusNext.current = "sign-in";
   }
 
   function startLog() {
-    setDraft(emptyDraft);
+    // A report interrupted by a lost session is picked up again.
+    // randomUUID exists only over HTTPS or on localhost, so the page needs one of those.
+    const id = crypto.randomUUID();
+    setDraft((d) => (typed(d) ? d : { ...emptyDraft, id }));
     show("place");
   }
 
@@ -147,8 +183,17 @@ export function App() {
   }
 
   async function save(incident: NewIncident) {
-    const saved = await store.addIncident(incident);
-    setIncidents(await store.listIncidents());
+    let saved: Incident;
+    try {
+      saved = await store.addIncident(trail!.slug, incident);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
+      sessionEnded();
+      return;
+    }
+    // Shown at once; the refresh then puts the list in the server's order.
+    setIncidents((list) => [saved, ...list.filter((i) => i.id !== saved.id)]);
+    refresh();
     setDraft(emptyDraft);
     setFresh(saved.id);
     show("main", `incident-${saved.id}`);
@@ -158,7 +203,10 @@ export function App() {
 
   const account = {
     email: user?.email,
-    onSignIn: () => show("signin"),
+    onSignIn: () => {
+      setNotice("");
+      show("signin");
+    },
     onSignOut: signOut,
   };
   const open = incidents.find((i) => i.id === selected);
@@ -193,7 +241,7 @@ export function App() {
           <Loaded trail={trail} results={results} shown={shown}
             onToggle={(kind) => setShown((s) => ({ ...s, [kind]: !s[kind] }))}
             incidents={
-              <Incidents user={user} incidents={incidents} trail={focusTrail} selected={selected}
+              <Incidents user={user} incidents={incidents} updated={updated} failed={failed} trail={focusTrail} selected={selected}
                 fresh={fresh} onSignIn={account.onSignIn} onLog={startLog} onSelect={showIncident} />
             } />
         ) : <Checklist trail={trail} results={results} />}
@@ -204,19 +252,15 @@ export function App() {
   return (
     <>
       <MapView onReady={onMapReady} />
-      <aside id="panel" aria-label="Trail information" className={closed ? "closed" : ""}>
-        <button id="handle" type="button" aria-expanded={!closed} aria-controls="content"
-          aria-label="Show or hide trail information" onClick={() => setClosed(!closed)} />
-        {/* Outside the scrolling part, so it is always in view. */}
-        <p className="small mockup">Mockup: nothing is saved yet</p>
+      <aside id="panel" aria-label="Trail information">
         <div id="content" ref={content}>
-          {view === "signin" && <SignIn onSubmit={signIn} onBack={() => show("main", "sign-in")} />}
+          {view === "signin" && <SignIn notice={notice} onSubmit={signIn} onBack={() => show("main", "sign-in")} />}
           {view === "place" && (
-            <PlaceStep draft={draft} onUse={useSpot} onCancel={cancelLog}
-              onCentre={() => setDraft((d) => ({ ...d, spot: map?.visibleCentre() ?? d.spot }))} />
+            <PlaceStep draft={draft} refused={refused} onUse={useSpot} onCancel={cancelLog}
+              onCentre={() => map && placeSpot(map.visibleCentre())} />
           )}
           {view === "form" && user && (
-            <IncidentForm draft={draft} email={user.email} onSave={save} onCancel={cancelLog}
+            <IncidentForm draft={draft} name={user.name} onSave={save} onCancel={cancelLog}
               onChange={(changes) => setDraft((d) => ({ ...d, ...changes }))}
               onChangeSpot={() => show("place")} />
           )}
