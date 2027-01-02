@@ -8,7 +8,8 @@ It started with getting lost on Cathedral Rock in Sedona, so that is the first m
 
 ## Who uses it
 
-- **Rescuer** (Android phone): where am I going, what has been covered, add a clue.
+- **Rescuer** (Android phone): where am I going, and three things to say:
+  heading there, area searched, found them. No forms, notes or photos.
 - **Search leader** (laptop): what to search next, who is free, what changed.
 
 These are two products on one service, not one layout at two sizes. The website is for
@@ -45,9 +46,9 @@ real photo was sent.
    its own figure.
 4. Rescuers join with a code and pick up a section.
 5. GPS tracks lower the chance on covered ground. It never reaches zero, because
-   searchers miss people. A quick pass at night counts for less than a careful one in
-   daylight, and covered ground slowly recovers because a hiker may still be moving.
-6. Clues and camera photos shift the numbers. Anything that doesn't fit the timeline
+   searchers miss people. Darkness, walking pace and how much of the area the track
+   covered set how much it counts; the rescuer isn't asked. Covered ground slowly recovers because a hiker may still be moving.
+6. Reports the leader logs, and camera photos, shift the numbers. Anything that doesn't fit the timeline
    is flagged for the leader.
 
 ## Architecture

@@ -12,7 +12,7 @@ before the next one starts.
 | T-01 | Spec and live data for Cathedral Rock | Pick the trail and watch each source load onto a map | done |
 | T-02 | Remove the old ranch app, keep the parts we reuse | Old version tagged, remaining tests pass | done |
 | T-03 | Incident log: the team records a report with time, place and who logged it | Log a report and see it listed and on the map | done |
-| T-04 | Clickable designs for the phone and command map | Tap through a whole search | review |
+| T-04 | Clickable designs for the phone and command map | Tap through a whole search | doing |
 | T-17 | Host on AWS | The website opens from a public link | todo |
 
 ## Where to look
@@ -36,7 +36,7 @@ before the next one starts.
 
 | | Ticket | You can see | Status |
 | --- | --- | --- | --- |
-| T-12 | Clues | Add a sighting, map updates | todo |
+| T-12 | Logged reports change the chances | The leader logs a sighting, map updates | todo |
 | T-13 | Entrance and summit camera photos | Email a real photo, confirm the person | todo |
 | T-14 | Weather and daylight warnings | Live warnings on the map | todo |
 
