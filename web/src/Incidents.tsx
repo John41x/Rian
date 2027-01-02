@@ -5,6 +5,7 @@ import { ago, dayAndTime, milesToLines } from "./format";
 import type { SightingState } from "./search";
 import { SureChoice, sightingWords } from "./Sighting";
 import type { Incident, Sure, User } from "./store";
+import { happened, type Happening } from "./team";
 
 // The focus trail's name and line pieces, for "0.2 mi from ...".
 export interface NearTrail {
@@ -18,7 +19,7 @@ function place({ spot }: Incident, trail: NearTrail | null) {
   return `, ${miles < 0.1 ? "less than 0.1" : miles.toFixed(1)} mi from ${trail.name}`;
 }
 
-export function Incidents({ user, incidents, updated, failed, trail, selected, fresh, sightings,
+export function Incidents({ user, incidents, updated, failed, trail, selected, fresh, sightings, events = [], onArea,
   onSignIn, onLog, onSelect }: {
   user: User | null;
   incidents: Incident[];
@@ -28,6 +29,8 @@ export function Incidents({ user, incidents, updated, failed, trail, selected, f
   selected: string | null;
   fresh: string | null;
   sightings: SightingState[]; // only while a search is on
+  events?: Happening[]; // of the search, mixed in by time
+  onArea?: (id: string) => void;
   onSignIn: () => void;
   onLog: () => void;
   onSelect: (id: string) => void;
@@ -37,9 +40,14 @@ export function Incidents({ user, incidents, updated, failed, trail, selected, f
     if (selected) document.getElementById(`incident-${selected}`)?.scrollIntoView({ block: "nearest" });
   }, [selected]);
 
+  const rows = [
+    ...incidents.map((incident) => ({ at: incident.occurredAt, incident, event: null })),
+    ...events.map((event) => ({ at: event.at, incident: null, event })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+
   return (
     <section>
-      <h2 id="incidents-heading" tabIndex={-1}>Incidents</h2>
+      <h2 id="incidents-heading" tabIndex={-1}>{events.length ? "Everything so far" : "Incidents"}</h2>
       {!user ? (
         <button type="button" className="link quiet" onClick={onSignIn}>Sign in to see and log incidents</button>
       ) : (
@@ -52,11 +60,15 @@ export function Incidents({ user, incidents, updated, failed, trail, selected, f
                 : "Couldn't load incidents"}
             </p>
           )}
-          {!incidents.length && !(failed && !updated) && (
+          {!rows.length && !(failed && !updated) && (
             <p className="small empty">{updated ? "No incidents logged yet" : "Loading incidents"}</p>
           )}
           <ul className="incidents">
-            {incidents.map((incident) => (
+            {rows.map(({ at, incident, event }) => (event ? (
+              <li key={`${at} ${event.kind} ${event.name} ${event.area_id}`}>
+                <EventRow event={event} onArea={onArea} />
+              </li>
+            ) : (
               <li key={incident.id}>
                 <button id={`incident-${incident.id}`} type="button"
                   className={`incident${incident.id === fresh ? " fresh" : ""}`}
@@ -68,12 +80,25 @@ export function Incidents({ user, incidents, updated, failed, trail, selected, f
                   <SightingLine state={sightings.find((s) => s.id === incident.id)} />
                 </button>
               </li>
-            ))}
+            )))}
           </ul>
         </>
       )}
     </section>
   );
+}
+
+function EventRow({ event, onArea }: { event: Happening; onArea?: (id: string) => void }) {
+  const words = (
+    <>
+      <span>{happened(event)}</span>
+      <span className="small">{dayAndTime(event.at)}</span>
+    </>
+  );
+  // Only what has a place on the map can be clicked.
+  return event.area_id && onArea
+    ? <button type="button" className="incident" onClick={() => onArea(event.area_id!)}>{words}</button>
+    : <div className="incident">{words}</div>;
 }
 
 function SightingLine({ state }: { state: SightingState | undefined }) {

@@ -429,7 +429,8 @@ export function App() {
 
   const log = (
     <Incidents user={user} incidents={incidents} updated={updated} failed={failed} trail={focusTrail}
-      selected={selected} fresh={fresh} sightings={screen === "search" ? areas?.sightings ?? [] : []} onSignIn={account.onSignIn} onLog={startLog} onSelect={showIncident} />
+      selected={selected} fresh={fresh} sightings={screen === "search" ? areas?.sightings ?? [] : []}
+      events={screen === "search" ? team.events : []} onArea={pickArea} onSignIn={account.onSignIn} onLog={startLog} onSelect={showIncident} />
   );
 
   function searchScreen() {

@@ -185,7 +185,7 @@ h2:focus:not(:focus-visible), h1:focus:not(:focus-visible) { outline: none; }
   overflow: hidden;
   margin-bottom: 4px;
 }
-.incident:hover { background: #FFFFFF; }
+button.incident:hover { background: #FFFFFF; }
 .incident[aria-current="true"] { background: #FFFFFF; box-shadow: inset 0 0 0 2px var(--focus); }
 .incident:focus-visible { outline-offset: -3px; }
 .incident.fresh { animation: fresh 4s ease-out; }

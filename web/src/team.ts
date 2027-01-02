@@ -31,7 +31,19 @@ export interface Person {
 
 export type Tracks = FeatureCollection<MultiLineString, { rescuer_id: string; name: string }>;
 
+// Something that happened in the search. Logged incidents come from their own list.
+export interface Happening {
+  at: string;
+  kind: "started" | "ended" | "joined" | "left" | "sent" | "called_back"
+    | "heading" | "arrived" | "searched" | "cant_go" | "found";
+  name: string | null;
+  area_name: string | null;
+  area_id: string | null;
+  leader: string | null;
+}
+
 export const teamApi = {
+  events: (search: string) => request<Happening[]>(`/api/v1/searches/${search}/events`),
   people: (search: string) => request<Person[]>(`/api/v1/searches/${search}/rescuers`),
   tracks: (search: string) => request<Tracks>(`/api/v1/searches/${search}/tracks`),
   send: (search: string, id: string, rescuer: string, area: string) =>
@@ -55,6 +67,7 @@ interface Held {
   search: Search;
   people: Person[];
   tracks: Tracks;
+  events: Happening[];
   updated: number;
 }
 
@@ -62,6 +75,7 @@ export interface Team {
   search: Search | null;
   people: Person[] | null;
   tracks: Tracks | null;
+  events: Happening[];
   updated: number | null;
   failed: boolean;
   refresh: () => Promise<void>;
@@ -82,10 +96,10 @@ export function useTeam(user: User | null, searchId: string | undefined, ended: 
     if (!user || !searchId) return;
     const turn = ++latest.current;
     try {
-      const [search, people, tracks] = await Promise.all(
-        [searchApi.one(searchId), teamApi.people(searchId), teamApi.tracks(searchId)]);
+      const [search, people, tracks, events] = await Promise.all([searchApi.one(searchId),
+        teamApi.people(searchId), teamApi.tracks(searchId), teamApi.events(searchId)]);
       if (turn !== latest.current) return;
-      setHeld({ id: searchId, search, people, tracks, updated: Date.now() });
+      setHeld({ id: searchId, search, people, tracks, events, updated: Date.now() });
       setFailed(false);
     } catch (error) {
       if (turn !== latest.current) return;
@@ -113,11 +127,29 @@ export function useTeam(user: User | null, searchId: string | undefined, ended: 
   const mine = user && held && held.id === searchId ? held : null;
   return {
     search: mine?.search ?? null, people: mine?.people ?? null, tracks: mine?.tracks ?? null,
+    events: mine?.events ?? [],
     updated: mine?.updated ?? null, failed, refresh,
   };
 }
 
 // --- Words ---
+
+/** One line of the log. */
+export function happened({ kind, name, area_name: area, leader }: Happening): string {
+  switch (kind) {
+    case "started": return `Search started by ${leader}`;
+    case "ended": return "Search ended";
+    case "joined": return `${name} joined`;
+    case "left": return `${name} left`;
+    case "sent": return `${name} sent to ${area} by ${leader}`;
+    case "called_back": return `${name} called back from ${area}`;
+    case "heading": return `${name} is heading to ${area}`;
+    case "arrived": return `${name} started searching ${area}`;
+    case "searched": return `${name} searched ${area}`;
+    case "cant_go": return `${name} can't go to ${area}`;
+    case "found": return `${name} found them`;
+  }
+}
 
 export const outOfContact = (person: Person, now: number) =>
   !person.left_at && now - Date.parse(person.last_heard_at) >= LOST_MS;
