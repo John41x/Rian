@@ -9,9 +9,11 @@ interface Props {
   trail: TrailInfo;
   onBack: () => void;
   onOpen: () => void;
+  /** In a search, which goes on being recorded meanwhile. */
+  recording: boolean;
 }
 
-export function Saving({ trail, onBack, onOpen }: Props) {
+export function Saving({ trail, onBack, onOpen, recording }: Props) {
   const { colors } = useLook();
   const [percent, setPercent] = useState(0);
   const [state, setState] = useState<"saving" | "failed" | "ready">("saving");
@@ -58,6 +60,7 @@ export function Saving({ trail, onBack, onOpen }: Props) {
           {state === "failed" && "Check your signal. What has been saved is kept."}
           {state === "ready" && "The map, trails and your position now work with no signal."}
         </T>
+        {recording && <T style={{ marginTop: 12 }}>Your track is already being recorded.</T>}
       </ScrollView>
       <View style={{ flex: 1 }} />
       <View style={{ padding: 20 }}>
