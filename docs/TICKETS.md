@@ -38,7 +38,7 @@ before the next one starts.
 | --- | --- | --- | --- |
 | T-12 | Logged reports change the chances | The leader logs a sighting, map updates | todo |
 | T-13 | Entrance and summit camera photos | Email a real photo, confirm the person | todo |
-| T-14 | Weather and daylight warnings | Live warnings on the map | todo |
+| T-14 | Weather and daylight warnings | Live warnings on the map | done |
 
 ## Show it
 
