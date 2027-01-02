@@ -15,8 +15,6 @@ class Trail:
     bbox: tuple[float, float, float, float]  # west, south, east, north
     creek_gauge: str  # USGS site number
     links: tuple[tuple[str, str], ...]  # (label, url) pages to check by hand
-    landmarks: tuple[str, ...]  # names a news headline about this trail would use
-    region: str
     focus_way: int  # OpenStreetMap way id of the trail itself, drawn on top
     view: tuple[tuple[float, float], tuple[float, float]]  # opening (west, south), (east, north)
 
@@ -39,8 +37,6 @@ CATHEDRAL_ROCK = Trail(
          "https://sedona.biz/recent-search-and-rescue-incidents-cell-phones-a-critical-lifeline-"
          "but-those-rescued-otherwise-unprepared/"),
     ),
-    landmarks=("Cathedral Rock",),
-    region="Sedona",
     focus_way=205239308,  # Cathedral Rock Trail, Forest Service 170
     view=((-111.7990, 34.8160), (-111.7840, 34.8270)),
 )

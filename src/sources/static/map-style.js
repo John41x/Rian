@@ -125,8 +125,7 @@ export const TRAIL_LAYERS = {
   official: ["trail-official", "casing-official", "name-official"],
   informal: ["trail-informal", "casing-informal", "name-informal"],
   unknown: ["trail-unknown", "casing-unknown", "name-unknown"],
-  traces: ["traces-lines", "traces-points"],
-  sightings: ["sightings"],
+  people: ["traces-lines", "traces-points", "spots"],
 };
 export const HIT_LAYERS = ["hit-official", "hit-informal", "hit-unknown", "hit-focus"];
 
@@ -168,7 +167,7 @@ function addName(map, id, filter, colour,
 
 function addTrails(map, focusWay) {
   const firstLabel = map.getStyle().layers.find((l) => l.type === "symbol" && l.id.startsWith("water")).id;
-  for (const name of ["trails", "peaks", "traces", "sightings", "fires", "focus-label"]) {
+  for (const name of ["trails", "peaks", "traces", "spots", "fires", "focus-label"]) {
     map.addSource(name, { type: "geojson", data: EMPTY });
   }
 
@@ -205,12 +204,11 @@ function addTrails(map, focusWay) {
   // Above the trails, or their white casing would hide the tracks that follow them.
   map.addLayer({
     id: "traces-lines", type: "line", source: "traces", filter: TRAIL_LINES,
-    layout: { ...round, visibility: "none" },
+    layout: round,
     paint: { "line-color": token("ink"), "line-opacity": 0.5, "line-width": 1.25 },
   }, firstLabel);
   map.addLayer({
     id: "traces-points", type: "circle", source: "traces", filter: ["==", ["geometry-type"], "Point"],
-    layout: { visibility: "none" },
     paint: { "circle-color": token("ink"), "circle-opacity": 0.4, "circle-radius": 1.5 },
   }, firstLabel);
 
@@ -224,12 +222,14 @@ function addTrails(map, focusWay) {
     { "line-dasharray": [3, 1.2] }, { "line-join": "round" });
   addHit(map, "hit-focus", focus);
 
+  // Places someone stood, away from any mapped way. Deliberately never joined up.
   map.addLayer({
-    id: "sightings", type: "circle", source: "sightings",
-    layout: { visibility: "none" },
+    id: "spots", type: "circle", source: "spots",
     paint: {
-      "circle-color": token("muted"), "circle-radius": 5,
-      "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 1.5,
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 2.5, 14, 3.5, 16, 4.5],
+      "circle-color": "#FFFFFF",
+      "circle-stroke-color": token("ink"),
+      "circle-stroke-width": 1.5,
     },
   });
 

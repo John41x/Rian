@@ -3,7 +3,6 @@
 import { addOverlays, baseStyle, HIT_LAYERS, maplibregl, TRAIL_LAYERS } from "/static/map-style.js";
 
 const TIME_ZONE = "America/Phoenix";
-const STORIES_SHOWN = 4;
 const HOUR_MS = 3600000;
 const CHECKLIST_WORDS = { ok: "Done", empty: "Nothing to report", failed: "Didn't load" };
 const FEET_PER_METRE = 3.28084;
@@ -14,7 +13,7 @@ const handle = document.getElementById("handle");
 const phone = window.matchMedia("(max-width: 719px)");
 
 const results = {};
-const shown = { official: true, informal: true, unknown: true, traces: false, sightings: false };
+const shown = { official: true, informal: true, unknown: true, people: true };
 
 // --- Small DOM helpers. Outside text only ever goes in as text. ---
 
@@ -98,21 +97,31 @@ function trailBody({ properties }) {
     el("div", { textContent: `${miles.toFixed(miles < 0.1 ? 2 : 1)} miles` }));
 }
 
-function sightingBody({ properties }) {
+function spotBody({ properties }) {
+  const when = properties.date
+    ? new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", year: "numeric" })
+      .format(new Date(properties.date))
+    : "Date not recorded";
   return el("div", {},
-    el("strong", { textContent: properties.species }),
-    el("div", { textContent: `Seen ${properties.date ?? "on an unknown date"}` }),
-    link(properties.link, "View on iNaturalist"));
+    el("strong", { textContent: "Someone was here" }),
+    el("div", { textContent: `${when}, accurate to ${properties.accuracy_m} m` }),
+    el("div", { textContent: `${properties.trail_ft.toLocaleString("en-US")} ft from the nearest mapped trail` }),
+    link(properties.link, "See the source"));
 }
 
 function featureAt(point) {
-  const layers = [...HIT_LAYERS, "sightings"]
-    .filter((id) => id === "hit-focus" || shown[id.replace("hit-", "")]);
+  // A spot is small and sits on top, so it wins over a trail passing near it.
+  if (shown.people) {
+    const around = [[point.x - 6, point.y - 6], [point.x + 6, point.y + 6]];
+    const spot = map.queryRenderedFeatures(around, { layers: ["spots"] })[0];
+    if (spot) return spot;
+  }
+  const layers = HIT_LAYERS.filter((id) => id === "hit-focus" || shown[id.replace("hit-", "")]);
   return map.queryRenderedFeatures(point, { layers })[0];
 }
 
 function showPopup(feature, at) {
-  const body = feature.layer.id === "sightings" ? sightingBody(feature) : trailBody(feature);
+  const body = feature.layer.id === "spots" ? spotBody(feature) : trailBody(feature);
   popup.setLngLat(at).setDOMContent(body).addTo(map);
 }
 
@@ -172,8 +181,8 @@ async function draw(result, trail) {
         { type: "Feature", properties: {}, geometry: { type: "Point", coordinates } })))));
   } else if (result.key === "fires") {
     setData("fires", features.filter((f) => f.geometry));
-  } else if (result.key === "inaturalist") {
-    setData("sightings", features.filter((f) => f.geometry));
+  } else if (result.key === "visits") {
+    setData("spots", features);
   }
 }
 
@@ -302,8 +311,27 @@ function toggle(kind, label, sample, detail) {
   return el("li", {}, button);
 }
 
+// Public GPS tracks and off-trail spots share one switch: both say people have been there.
+function peopleToggle() {
+  const { gps_traces: tracks, visits } = results;
+  // Spots take longest to arrive, so the panel is often up before them.
+  let spots = "Finding spots away from trails…";
+  if (visits) spots = "Off-trail spots didn't load";
+  let detail = `${tracks?.data ? "Public GPS tracks" : "GPS tracks didn't load"}. ${spots}`;
+  const count = visits?.data?.features.length;
+  if (visits?.data) {
+    detail = `${count} ${count === 1 ? "spot" : "spots"} away from mapped trails`;
+    detail += tracks?.data ? ", plus public GPS tracks" : ". GPS tracks didn't load";
+  }
+  const row = visits && !visits.data && !tracks?.data
+    ? el("li", {}, missing(visits, "Where people have been"))
+    : toggle("people", "Where people have been", "spot", detail);
+  row.id = "people-row";
+  return row;
+}
+
 function trailToggles() {
-  const { trails, gps_traces: traces, inaturalist } = results;
+  const { trails } = results;
   const lines = (trails?.data?.features ?? [])
     .filter((f) => f.geometry.type === "LineString" && !f.properties.walkway);
   const count = (official) => {
@@ -320,57 +348,9 @@ function trailToggles() {
       toggle("informal", "Not on the official map", "informal", count(false)),
     ];
   }
-  const optional = (result, kind, label, detail) => (result?.data
-    ? toggle(kind, label, kind, detail ?? `Updated ${ago(result.fetched_at)}`)
-    : el("li", {}, missing(result, label)));
   return el("section", {},
     el("h2", { textContent: "Trails" }),
-    el("ul", {}, ...rows,
-      optional(traces, "traces", "Public GPS tracks", "Faster tracks, such as cars, removed"),
-      optional(inaturalist, "sightings", "Recent wildlife and plant sightings")));
-}
-
-// A list of headlines, the first few visible and the rest behind "Show more".
-function stories(list) {
-  const items = list.map((story, index) => el("li", { className: "story", hidden: index >= STORIES_SHOWN },
-    link(story.link,
-      el("span", { className: "title", textContent: story.title }),
-      el("span", {
-        className: "small",
-        textContent: `${story.outlet}, ${format(story.published, { month: "short", day: "numeric", year: "numeric" })}`,
-      }))));
-  const nodes = [el("ul", {}, ...items)];
-  if (items.length > STORIES_SHOWN) {
-    const more = el("button", { type: "button", className: "more", textContent: "Show more" });
-    more.setAttribute("aria-expanded", "false");
-    more.onclick = () => {
-      const open = more.getAttribute("aria-expanded") !== "true";
-      items.slice(STORIES_SHOWN).forEach((item) => { item.hidden = !open; });
-      more.setAttribute("aria-expanded", open);
-      more.textContent = open ? "Show fewer" : "Show more";
-    };
-    nodes.push(more);
-  }
-  return nodes;
-}
-
-function news(trail) {
-  const result = results.news;
-  const section = el("section", {}, el("h2", { textContent: "Reports near this trail" }));
-  if (!result?.data) {
-    section.append(missing(result, "Rescue news"));
-    return section;
-  }
-  const { nearby, region } = result.data;
-  section.append(...(nearby.length ? stories(nearby)
-    : [el("p", { textContent: `No incident headlines name ${trail.name} in the past five years` })]));
-  section.append(origin(result, "Google News"));
-  if (region.length) {
-    const elsewhere = collapsed(`Elsewhere around ${trail.region}`, ...stories(region));
-    elsewhere.className = "elsewhere";
-    section.append(elsewhere);
-  }
-  return section;
+    el("ul", {}, ...rows, peopleToggle()));
 }
 
 function collapsed(title, ...children) {
@@ -386,10 +366,10 @@ function photos() {
       el("span", { className: "small", textContent: `${photo.author}, ${photo.licence}` }))))));
 }
 
-function sources(trail) {
+function sourceList(trail) {
   const rows = trail.sources.map(({ key, label }) => {
     const result = results[key];
-    let words = "failed";
+    let words = result ? "failed" : "still loading";
     if (result && result.status !== "failed") {
       words = result.stale ? "couldn't refresh, showing an older copy" : "ok";
     }
@@ -398,7 +378,7 @@ function sources(trail) {
       el("div", { textContent: label }),
       el("div", { className: "small", textContent: `${age}${words}. ${result?.summary ?? ""}` })));
   });
-  return collapsed("Sources", el("ul", { className: "sources" }, ...rows));
+  return el("ul", { className: "sources" }, ...rows);
 }
 
 function byHand(trail) {
@@ -411,7 +391,7 @@ function loaded(trail) {
   content.replaceChildren(
     el("h1", { textContent: trail.name }),
     el("p", { className: "small", textContent: trail.area }),
-    rightNow(), trailToggles(), news(trail), photos(), sources(trail), byHand(trail),
+    rightNow(), trailToggles(), photos(), collapsed("Sources", sourceList(trail)), byHand(trail),
   );
   content.scrollTop = 0;
 }
@@ -419,24 +399,52 @@ function loaded(trail) {
 // An open page must not keep showing an old hour or an ended alert as current.
 setInterval(() => document.getElementById("right-now")?.replaceWith(rightNow()), 60000);
 
+// Redraws only what depends on the visits, leaving the reader's place in the panel alone.
+function showVisits(trail) {
+  const row = document.getElementById("people-row");
+  const focused = row.contains(document.activeElement);
+  const next = peopleToggle();
+  row.replaceWith(next);
+  if (focused) next.querySelector("button")?.focus({ preventScroll: true });
+  content.querySelector("ul.sources").replaceWith(sourceList(trail));
+}
+
 function load(trail) {
   frame(trail);
   checklist(trail);
+  let panelUp = false;
+  // Everything but the slow visits, plus the trail map made from two of the sources.
+  const ready = () => results.trails
+    && trail.sources.every(({ key }) => key === "visits" || results[key]);
+  const showPanel = () => {
+    panelUp = true;
+    loaded(trail);
+  };
   const stream = new EventSource(`/api/trails/${encodeURIComponent(trail.slug)}/load`);
   stream.addEventListener("source", (event) => {
     const result = JSON.parse(event.data);
     results[result.key] = result;
     draw(result, trail);
-    checklist(trail);
+    if (panelUp) {
+      if (result.key === "visits") showVisits(trail);
+    } else if (ready()) showPanel();
+    else checklist(trail);
   });
-  const finish = () => {
+  stream.addEventListener("done", () => {
     stream.close();
-    loaded(trail);
-  };
-  stream.addEventListener("done", finish);
+    if (!panelUp) showPanel();
+  });
   stream.onerror = () => {
-    finish();
-    content.prepend(el("p", { className: "alert", role: "alert", textContent: "Lost the connection before everything loaded. Reload to try again." }));
+    stream.close();
+    results.visits ??= {
+      key: "visits", status: "failed", summary: "Off-trail visits didn't load",
+      error: "Lost the connection", data: null,
+    };
+    if (panelUp) showVisits(trail);
+    else {
+      showPanel();
+      content.prepend(el("p", { className: "alert", role: "alert", textContent: "Lost the connection before everything loaded. Reload to try again." }));
+    }
   };
 }
 

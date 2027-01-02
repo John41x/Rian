@@ -108,8 +108,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .sample { flex: none; width: 28px; border-top: 3px solid var(--trail); }
 .sample.informal { border-top: 3px dashed var(--informal); }
 .sample.unknown { border-top-color: var(--muted); }
-.sample.traces { border-top: 2px solid var(--muted); opacity: 0.6; }
-.sample.sightings { width: 10px; height: 10px; margin: 0 9px; border: 0; border-radius: 50%; background: var(--muted); }
+.sample.spot { width: 10px; height: 10px; margin: 0 9px; border: 2px solid var(--ink); border-radius: 50%; background: #FFFFFF; }
 .state {
   flex: none;
   min-width: 44px;
@@ -122,15 +121,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 [aria-pressed="true"] .state { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 [aria-pressed="false"] .sample { opacity: 0.35; }
 
-.story a, .links a, .sources a { display: block; min-height: 48px; padding: 8px 0; }
-.story a { color: var(--ink); text-decoration: none; }
-.story a:hover .title { text-decoration: underline; }
-.story .small { display: block; }
-
-.elsewhere { border: 0; margin-top: 8px; }
-#panel .elsewhere > summary { font-size: 15px; }
-.more { min-height: 48px; color: var(--trail); text-decoration: underline; }
-
+.links a, .sources a { display: block; min-height: 48px; padding: 8px 0; }
 #panel summary { min-height: 48px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-size: 17px; font-weight: 600; }
 #panel summary::-webkit-details-marker { display: none; }
 #panel summary::after { content: "Show"; font-size: 13px; font-weight: 400; color: var(--muted); }

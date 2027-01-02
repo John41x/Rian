@@ -17,8 +17,8 @@ from pathlib import Path
 import httpx
 
 from . import (
-    daylight, elevation, fires, forest_service, gps_traces, inaturalist,
-    news, osm, photos, water, weather,
+    daylight, elevation, fires, forest_service, gps_traces,
+    osm, photos, visits, water, weather,
 )
 from .base import SourceResult, new_client, now_utc, plural
 from .match import match
@@ -38,8 +38,7 @@ SOURCES = (
     (water, 15 * MINUTE),
     (fires, HOUR),
     (daylight, 0),
-    (news, HOUR),
-    (inaturalist, DAY),
+    (visits, 7 * DAY),
     (photos, 7 * DAY),
 )
 
@@ -77,12 +76,22 @@ def _explain(error: Exception) -> str:
     return f"Couldn't read the answer: {type(error).__name__}: {error}"[:200]
 
 
+def _fresh(source, max_age, cached: SourceResult, folder: Path) -> bool:
+    if max_age is not None and age_seconds(cached.fetched_at) >= max_age:
+        return False
+    # The elevation record is no use without the grid file it points to.
+    if source is elevation:
+        return (folder / elevation.FILE_NAME).exists()
+    # Trail maps saved before roads were kept can't be used to check off-trail visits.
+    if source is osm:
+        return "roads" in (cached.data or {})
+    return True
+
+
 async def _load(source, max_age, client, trail: Trail, folder: Path) -> SourceResult:
     cached = _read_cache(folder / f"{source.KEY}.json")
-    if cached and (max_age is None or age_seconds(cached.fetched_at) < max_age):
-        # The elevation record is no use without the grid file it points to.
-        if source is not elevation or (folder / elevation.FILE_NAME).exists():
-            return cached
+    if cached and _fresh(source, max_age, cached, folder):
+        return cached
     fetch = source.fetch
     if source is elevation:
         fetch = partial(elevation.fetch, folder=folder)
@@ -124,6 +133,25 @@ def combine(trails_osm: SourceResult, forest: SourceResult) -> SourceResult:
     return replace(result, status="ok", summary=summary, data=data, fetched_at=fetched_at)
 
 
+def check_visits(found: SourceResult, trails_osm: SourceResult, trail: Trail) -> SourceResult:
+    """Keep only the observations made away from every mapped way.
+
+    Without the OpenStreetMap ways nothing can be checked, so nothing is shown.
+    """
+    if found.data is None:
+        return found
+    if trails_osm.data is None or "roads" not in trails_osm.data:
+        return replace(found, status="failed", summary="Off-trail visits need the trail map",
+                       data=None, error="The trail map didn't load")
+    data = visits.off_trail(found.data, trails_osm.data, trail.bbox)
+    count = len(data["features"])
+    return replace(
+        found, status="ok" if count else "empty", data=data,
+        summary=f"{plural(count, 'spot')} away from mapped trails",
+        stale=found.stale or trails_osm.stale,
+    )
+
+
 async def ingest(trail: Trail, folder: Path | None = None) -> AsyncIterator[SourceResult]:
     """Run all sources at once and yield each result as it finishes."""
     folder = folder or cache_folder(trail)
@@ -137,13 +165,18 @@ async def ingest(trail: Trail, folder: Path | None = None) -> AsyncIterator[Sour
             for next_finished in asyncio.as_completed(tasks):
                 result = await next_finished
                 done[result.key] = result
-                yield result
+                # Raw observations are held back until they can be checked.
+                if result.key != visits.KEY:
+                    yield result
                 pair = {osm.KEY, forest_service.KEY}
                 if result.key in pair and pair <= done.keys():
                     combined = combine(done[osm.KEY], done[forest_service.KEY])
                     if combined.status == "ok":
                         _write_cache(folder, combined)
                     yield combined
+                pair = {osm.KEY, visits.KEY}
+                if result.key in pair and pair <= done.keys():
+                    yield check_visits(done[visits.KEY], done[osm.KEY], trail)
         finally:
             for task in tasks:
                 task.cancel()
