@@ -81,10 +81,9 @@ def chance_found(grid: Grid, walked: np.ndarray, dark: np.ndarray) -> np.ndarray
     return np.minimum(1 - np.exp(-effort), MOST_FOUND).mean(axis=1)
 
 
-def after_search(chance: np.ndarray, outside: float,
-                 found: np.ndarray) -> tuple[np.ndarray, float]:
-    """Bayes' rule once searching has found no one: what was searched goes down and
-    everything else, beyond the map included, goes up. The total stays 1."""
-    left = chance * (1 - found)
-    total = left.sum() + outside
-    return left / total, outside / total
+def after_search(missed: np.ndarray, outside: float) -> tuple[np.ndarray, float]:
+    """Bayes' rule once searching has found no one. `missed` is the chance they are in each
+    cell and weren't found. What was searched goes down and everything else, beyond the map
+    included, goes up, so that the total is 1 again."""
+    total = missed.sum() + outside
+    return missed / total, outside / total

@@ -61,7 +61,7 @@ def test_a_walk_off_the_map_is_harmless():
 
 def test_searching_moves_the_chance_elsewhere():
     chance = np.array([0.5, 0.3])
-    now, outside = after_search(chance, 0.2, np.array([0.6, 0.0]))
+    now, outside = after_search(chance * (1 - np.array([0.6, 0.0])), 0.2)
     assert now[0] == pytest.approx(0.5 * 0.4 / 0.7)
     assert now[1] == pytest.approx(0.3 / 0.7) and outside == pytest.approx(0.2 / 0.7)
     assert now.sum() + outside == pytest.approx(1)

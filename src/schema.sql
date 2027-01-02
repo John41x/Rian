@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS incidents (
     logged_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Set by a leader when the report may be of the missing person. See chances/sightings.py.
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS sighting VARCHAR(8)
+    CHECK (sighting IN ('maybe', 'probably', 'certain'));
+
 CREATE INDEX IF NOT EXISTS incidents_by_trail ON incidents (trail, occurred_at DESC, logged_at DESC);
 
 CREATE TABLE IF NOT EXISTS sections (

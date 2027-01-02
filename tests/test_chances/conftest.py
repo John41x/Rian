@@ -35,7 +35,7 @@ async def trail(database, monkeypatch):  # noqa: F811
 
 @pytest.fixture
 async def sign_in(any_sign_in):  # noqa: F811
-    """As in test_auth, removing the users' searches before the users themselves go."""
+    """As in test_auth, removing the users' searches and reports before the users themselves go."""
     ids = []
 
     async def sign_in(role=UserRole.LEADER):
@@ -47,5 +47,7 @@ async def sign_in(any_sign_in):  # noqa: F811
     async with session_factory() as session:
         for user_id in ids:
             await session.execute(text("DELETE FROM searches WHERE started_by = :id"),
+                                  {"id": user_id})
+            await session.execute(text("DELETE FROM incidents WHERE logged_by = :id"),
                                   {"id": user_id})
         await session.commit()

@@ -11,7 +11,7 @@ from rasterio.warp import transform
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.chances.coverage import chance_found, steps
+from src.chances.coverage import steps
 from src.chances.model import CELL_M, Grid
 from src.rescuers.walked import walked
 from src.sources.daylight import is_dark
@@ -41,26 +41,28 @@ def all_steps(grid: Grid, tracks: list[list[tuple]], since: datetime) -> np.ndar
     return np.concatenate(found)
 
 
-def cover(grid: Grid, tracks: list[list[tuple]], since: datetime,
-          place: tuple[float, float]) -> tuple[np.ndarray, np.ndarray]:
-    """For every cell, the chance that someone there would have been found, and when it was
-    last walked in hours from `since` (minus infinity for never). `place` is (lat, lon)."""
-    done = all_steps(grid, tracks, since)
-    dark = np.array([is_dark(since + timedelta(hours=at), *place) for at in done[:, 4]], dtype=bool)
+def in_the_dark(done: np.ndarray, since: datetime, place: tuple[float, float]) -> np.ndarray:
+    """Which steps were. `place` is (lat, lon)."""
+    return np.array([is_dark(since + timedelta(hours=at), *place) for at in done[:, 4]], dtype=bool)
+
+
+def last_walked(grid: Grid, done: np.ndarray) -> np.ndarray:
+    """When each cell was, in the steps' hours. Minus infinity for never."""
     last = np.full(grid.size, -np.inf)
     column = np.floor((done[:, 0] - grid.west) / CELL_M).astype(int)
     row = np.floor((done[:, 1] - grid.south) / CELL_M).astype(int)
     inside = (column >= 0) & (column < grid.columns) & (row >= 0) & (row < grid.rows)
     np.maximum.at(last, row[inside] * grid.columns + column[inside], done[inside, 4])
-    return chance_found(grid, done, dark), last
+    return last
 
 
-def area_facts(cells: np.ndarray, areas: int, before: np.ndarray, found: np.ndarray,
+def area_facts(cells: np.ndarray, areas: int, before: np.ndarray, missed: np.ndarray,
                last: np.ndarray, since: datetime) -> list[dict]:
     """For each area walked in: the chance they would have been found if they were in it,
-    and when it was last walked."""
+    and when it was last walked. `before` is each cell's chance without any searching, and
+    `missed` what is left of it: there, but not found."""
     held = np.bincount(cells, before, areas)
-    caught = np.bincount(cells, before * found, areas)
+    caught = np.bincount(cells, before - missed, areas)
     when = np.full(areas, -np.inf)
     np.maximum.at(when, cells, last)
     facts = []

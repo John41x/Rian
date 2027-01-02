@@ -20,9 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.auth.users import User
 from src.chances.areas import ON_TRAIL_M, build_areas, distance_facts, grid_for
 from src.chances import searched
-from src.chances.coverage import after_search
+from src.chances.coverage import after_search, chance_found
 from src.chances.model import Grid, chances, reach
-from src.incidents.log import CLOCK_SLACK
+from src.chances.sightings import Sighting, possibilities, problem
+from src.incidents.log import CLOCK_SLACK, list_sightings
 from src.rescuers import tasks
 from src.sources.match import to_metres
 
@@ -187,11 +188,29 @@ async def create_search(session: AsyncSession, trail: str, new: NewSearch, user:
     return await get_search(session, new.id)
 
 
+async def _sightings(session: AsyncSession, trail: str, grid: Grid) -> list[Sighting]:
+    rows = await list_sightings(session, trail)
+    if not rows:
+        return []
+    xs, ys = transform("EPSG:4326", f"EPSG:{grid.epsg}",
+                       [r["lon"] for r in rows], [r["lat"] for r in rows])
+    return [Sighting(str(r["id"]), r["occurred_at"], (x, y), r["sighting"])
+            for r, x, y in zip(rows, xs, ys)]
+
+
+async def _sighting_states(session: AsyncSession, search: dict) -> list[dict]:
+    """Every sighting logged since they were last seen, and why one doesn't count."""
+    stored = dict(search["grid"])
+    seen = stored.pop("seen")
+    return [{"id": s.id, "sure": s.sure, "problem": problem(s, seen, search["seen_at"])}
+            for s in await _sightings(session, search["trail"], Grid(**stored))]
+
+
 async def _recompute(session: AsyncSession, search_id: UUID, now: datetime) -> None:
     """Work out the chances again from the stored cells: they could be farther by now, and
-    more ground has been searched."""
+    more ground has been searched, or someone has reported a sighting."""
     row = (await session.execute(text(
-        "SELECT grid, cells, seen_at, ST_Y(seen_location) AS lat, ST_X(seen_location) AS lon "
+        "SELECT trail, grid, cells, seen_at, ST_Y(seen_location) AS lat, ST_X(seen_location) AS lon "
         "FROM searches WHERE id = :id AND ended_at IS NULL "
         "AND computed_at < :stale FOR UPDATE SKIP LOCKED"),
         {"id": search_id, "stale": now - STALE_AFTER})).mappings().first()
@@ -201,17 +220,30 @@ async def _recompute(session: AsyncSession, search_id: UUID, now: datetime) -> N
     seen = stored.pop("seen")
     grid = Grid(**stored)
     cells, trail_m = _unpack(row["cells"])
-    hours = max(0.0, (now - row["seen_at"]).total_seconds() / 3600)
+    since = row["seen_at"]
+    hours = max(0.0, (now - since).total_seconds() / 3600)
+    maybe = possibilities(seen, since, await _sightings(session, row["trail"], grid))
     tracks = await searched.read_tracks(session, search_id)
     areas = (await session.execute(text(
         "SELECT position, ground_m2 FROM search_areas WHERE search_id = :id ORDER BY position"),
         {"id": search_id})).all()
 
     def work() -> tuple[np.ndarray, float, list[dict]]:
-        before, beyond = chances(grid, seen, hours, trail_m)
-        found, last = searched.cover(grid, tracks, row["seen_at"], (row["lat"], row["lon"]))
-        chance, outside = after_search(before, beyond, found)
-        done = searched.area_facts(cells, len(areas), before, found, last, row["seen_at"])
+        steps = searched.all_steps(grid, tracks, since)
+        dark = searched.in_the_dark(steps, since, (row["lat"], row["lon"]))
+        before, missed, beyond = np.zeros(grid.size), np.zeros(grid.size), 0.0
+        for one in maybe:
+            passed = max(0.0, (now - one.at).total_seconds() / 3600)
+            there, past = chances(grid, one.spot, passed, trail_m)
+            # Ground walked before they were seen alive says nothing about where they went next.
+            after = steps[:, 4] > (one.at - since).total_seconds() / 3600
+            found = chance_found(grid, steps[after], dark[after])
+            before += one.weight * there
+            missed += one.weight * there * (1 - found)
+            beyond += one.weight * past
+        chance, outside = after_search(missed, beyond)
+        done = searched.area_facts(cells, len(areas), before, missed,
+                                   searched.last_walked(grid, steps), since)
         facts = distance_facts(grid, seen, cells, areas, reach(hours))
         return (np.bincount(cells, chance, len(areas)), outside,
                 [fact | more for fact, more in zip(facts, done)])
@@ -234,15 +266,17 @@ async def search_areas(session: AsyncSession, search_id: UUID,
     so a page that has them can leave them out."""
     await _recompute(session, search_id, datetime.now(timezone.utc))
     search = (await session.execute(text(
-        "SELECT outside_start, outside_now, computed_at FROM searches WHERE id = :id"),
-        {"id": search_id})).mappings().first()
+        "SELECT outside_start, outside_now, computed_at, trail, seen_at, grid "
+        "FROM searches WHERE id = :id"), {"id": search_id})).mappings().first()
     if search is None:
         return None
+    shown = {key: search[key] for key in ("outside_start", "outside_now", "computed_at")}
+    shown["sightings"] = await _sighting_states(session, search)
     rows = await session.execute(text(
         "SELECT id, name, kind, official, length_m, ground_m2, hours, chance_start, chance_now, "
         "facts, CASE WHEN :shapes THEN ST_AsGeoJSON(geometry, 6) END AS geometry FROM search_areas "
         "WHERE search_id = :id ORDER BY position"), {"id": search_id, "shapes": shapes})
-    return {"type": "FeatureCollection", **search, "features": [
+    return {"type": "FeatureCollection", **shown, "features": [
         {
             "type": "Feature",
             "geometry": json.loads(row["geometry"]) if shapes else None,
