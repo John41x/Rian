@@ -24,6 +24,9 @@ check next. The first map is Cathedral Rock in Sedona.
   refreshed while the page stays open.
 - An Android app for rescuers (`phone/`): save a trail while there is signal, then see the map,
   contours, trail sections and your own position with none. Day and night looks follow the sun.
+- Joining a search from the phone with its code. The phone records the rescuer's track with the
+  screen locked, keeps it without signal and sends it when it can. The website doesn't draw
+  tracks yet.
 - Building blocks for later tickets: walking time over terrain, and reading photos from a
   camera's email.
 
@@ -97,12 +100,18 @@ npx expo run:android --variant release                   # app and JavaScript in
   installing and building.
 - While changing the code, `npx expo run:android` without `--variant release` reloads on save.
 
+To join a search on the virtual phone, start one first (the website, or `POST
+/api/v1/trails/cathedral-rock/searches`). Signed-in people read its join code from the
+database (`SELECT join_code FROM searches`) until the website shows it. What the phone sends is
+at `/api/v1/searches/{id}/rescuers` and `/tracks`.
+
 To move the virtual phone, give it longitude, latitude and height. Android passes it on only
 while an app is asking for it:
 
 ```bash
 $ANDROID_HOME/platform-tools/adb emu geo fix -111.7912 34.8225 1300
 $ANDROID_HOME/platform-tools/adb shell cmd connectivity airplane-mode enable   # or disable
+$ANDROID_HOME/platform-tools/adb shell input keyevent KEYCODE_SLEEP             # lock the screen
 ```
 
 ## Test it
@@ -127,6 +136,7 @@ Tests that need the database are skipped when none is reachable. In CI they fail
 | `src/auth/` | Users, tokens and roles |
 | `src/incidents/` | The incident log |
 | `src/sections/` | Trails cut into searchable sections |
+| `src/rescuers/` | Joining by code, and rescuers' tracks |
 | `src/terrain/` | Walking time |
 | `src/photos/` | Photos out of camera emails |
 | `tests/` | Mirrors `src/` |
