@@ -15,26 +15,28 @@ trail is selected. One failing source never blocks the others.
 | [USGS water](https://waterservices.usgs.gov/) | Creek flow | Oak Creek near Sedona, 36 cfs | 15 min |
 | [NIFC fire perimeters](https://data-nifc.opendata.arcgis.com/) | Active wildfires | none nearby | hourly |
 | Sunrise and sunset | Daylight left | calculated locally | live |
-| [Google News RSS](https://news.google.com/) | Recent rescue headlines, as links | None naming Cathedral Rock in five years; 8 around Sedona | hourly |
-| [iNaturalist](https://api.inaturalist.org/v1/docs/) | Dated sightings, so recent foot traffic and wildlife | 5,539 within 2 km | daily |
+| [iNaturalist](https://api.inaturalist.org/v1/docs/) | Exact spots where someone stood off every mapped way | 143 spots from 2,892 accurate observations | weekly |
 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/Commons:API) | Located photos of landmarks | 50 files | weekly |
 
 Attribution shown in the app: © OpenStreetMap contributors (ODbL), USDA Forest Service,
 USGS, NOAA/NWS, NIFC, iNaturalist. Photos keep their own credit and licence.
 
-## Posts and reports
+## Off-trail visits
 
-News and posts give background to the search leader. They **don't change the
-percentages**: a headline is rarely precise about place or time. A person can turn a
-report into a clue, with a location and a time.
+The species doesn't matter. An observation placed to within 15 m shows that a person
+stood on that spot. The app keeps those more than 30 m from every mapped trail, walkway
+and road, and merges one person's observations on one day within 50 m. It saves the
+date, accuracy, link and point, not who it was.
 
-Google News is searched twice: once for the trail's landmarks (up to five years back)
-and once for Sedona hiker rescues (two years). A headline is kept only if its title names
-the place and an incident. Google's feed is for personal, non-commercial use, so it must
-be replaced before any commercial use.
+**Spots are never joined with a line.** A point proves a person was there, not how they
+got there. Obscured locations are left out, and if OpenStreetMap doesn't load, no spots
+are shown because they can't be checked.
 
 GPS track pieces with a median speed above 7 m/s are removed, to leave out cars and other
 fast travel. Slow driving can still get through.
+
+News isn't ingested: headlines are always behind a live search, so the team will log
+incidents itself (T-03).
 
 ## Linked, not ingested
 
