@@ -36,3 +36,9 @@ node_modules/
 /dist/
 /.amplify/
 /web/design/dist/
+
+# Phone app: generated native projects
+/phone/android/
+/phone/ios/
+/phone/.expo/
+/phone/expo-env.d.ts
