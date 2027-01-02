@@ -24,6 +24,7 @@ check next. The first map is Cathedral Rock in Sedona.
   have walked drops down the search order.
 - A logged report can be marked as a sighting: maybe, probably or certain. That moves the
   chances, unless the hiker couldn't have walked there in time.
+- One log of the whole search: who was sent where, what they reported and every incident.
 - Weather alerts, the next 12 hours and the last of the daylight above the search list,
   refreshed while the page stays open.
 - An Android app for rescuers (`phone/`): save a trail while there is signal, then see the map,
