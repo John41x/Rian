@@ -19,6 +19,9 @@ others. Full numbers and method: [evaluation/results.md](../evaluation/results.m
 ## What we decided
 
 - The app uses circles, fitted to these cases, and says so.
+- Close to where they were last seen, the fitted curve drops to nothing. That comes from its
+  shape, not from the cases, so all ground within 640 m counts the same. It fits the cases
+  no worse ([check](../evaluation/flat_middle.py): +0.04, from -0.01 to +0.13).
 - Extra weight for ground near trails is one setting, off until there is better evidence.
 - Ground out of reach in the time since they were last seen gets no chance.
 - Ground outside the loaded map is always shown as its own figure.

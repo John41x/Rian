@@ -40,16 +40,28 @@ real photo was sent.
 
 ## How a search works
 
-1. The leader picks a trail. Rian pulls the latest data for it.
-2. The leader enters who is missing, and where and when they were last seen.
-3. Each trail section gets a percentage and the reasons for it. Off-trail ground has
-   its own figure.
-4. Rescuers join with a code and pick up a section.
-5. GPS tracks lower the chance on covered ground. It never reaches zero, because
-   searchers miss people. Darkness, walking pace and how much of the area the track
-   covered set how much it counts; the rescuer isn't asked. Covered ground slowly recovers because a hiker may still be moving.
-6. Reports the leader logs, and camera photos, shift the numbers. Anything that doesn't fit the timeline
-   is flagged for the leader.
+1. The leader picks a trail. Rian loads the latest data for about 5 km each way from it.
+2. The leader enters who is missing, and where and when they were last seen. A click within
+   50 m of a trail snaps to it. One search can be open for a trail.
+3. The map is cut into search areas: stretches of trail of about 1 to 1.5 km (the ground
+   within 50 m), and the off-trail ground nearest each. Official and unofficial trails are
+   never joined. A search keeps its areas even if the map changes later.
+4. Each area gets a percentage from its distance to where they were last seen, fitted to
+   [50 real cases](ACCURACY.md). Ground farther than 5 km/h allows in the time since gets
+   nothing; this grows as time passes. Ground beyond the map is shown as its own figure.
+5. "Search next" is ordered by chance per hour of searching (trail at 2 km/h; off trail at
+   1 km/h in passes 20 m wide), which finds people soonest. Each area says why it has its
+   number. The leader ends the search.
+
+Not built yet:
+
+- Rescuers pick up an area, and the website shows them and their tracks.
+- GPS tracks lower the chance on covered ground. It never reaches zero, because searchers
+  miss people. Darkness, walking pace and how much of the area the track covered set how
+  much it counts; the rescuer isn't asked. Covered ground slowly recovers because a hiker
+  may still be moving.
+- Reports the leader logs, and camera photos, shift the numbers. Anything that doesn't fit
+  the timeline is flagged for the leader.
 
 ## Architecture
 
