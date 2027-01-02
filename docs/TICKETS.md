@@ -30,7 +30,7 @@ before the next one starts.
 | T-08 | Android app with offline map | Opens in airplane mode | done |
 | T-09 | Join by code, record GPS with the screen locked | Track survives losing signal | done |
 | T-10 | Teammates and assigned sections | Three virtual phones on one map | doing |
-| T-11 | Searched ground lowers the chance | Walk a section, others rise | todo |
+| T-11 | Searched ground lowers the chance | Walk a section, others rise | done |
 
 ## Evidence
 

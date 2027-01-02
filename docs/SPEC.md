@@ -52,14 +52,16 @@ real photo was sent.
 5. "Search next" is ordered by chance per hour of searching (trail at 2 km/h; off trail at
    1 km/h in passes 20 m wide), which finds people soonest. Each area says why it has its
    number. The leader ends the search.
+6. Rescuers join with a code and say only: heading there, I'm here, area searched, can't go,
+   or found them. The leader sends them to areas and sees each person, their track and what
+   they are doing, and a banner when someone reports finding the hiker.
+7. Tracks lower the chance on the ground walked and raise it everywhere else. How much
+   depends on distance from the path, pace and darkness, worked out from the track; the
+   rescuer isn't asked. It never reaches zero, because searchers miss people.
+   See [how](ACCURACY.md#searched-ground).
 
 Not built yet:
 
-- Rescuers pick up an area, and the website shows them and their tracks.
-- GPS tracks lower the chance on covered ground. It never reaches zero, because searchers
-  miss people. Darkness, walking pace and how much of the area the track covered set how
-  much it counts; the rescuer isn't asked. Covered ground slowly recovers because a hiker
-  may still be moving.
 - Reports the leader logs, and camera photos, shift the numbers. Anything that doesn't fit
   the timeline is flagged for the leader.
 

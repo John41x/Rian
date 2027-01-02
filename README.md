@@ -20,13 +20,14 @@ check next. The first map is Cathedral Rock in Sedona.
   then shows its chance, the reasons for it, and its place in the search order. The map
   reaches about 5 km each way, and the chance that they are beyond it is shown too. See
   [how accurate this is](docs/ACCURACY.md).
+- Rescuers on the map with their tracks. The leader sends people to areas, and ground they
+  have walked drops down the search order.
 - Weather alerts, the next 12 hours and the last of the daylight above the search list,
   refreshed while the page stays open.
 - An Android app for rescuers (`phone/`): save a trail while there is signal, then see the map,
   contours, trail sections and your own position with none. Day and night looks follow the sun.
 - Joining a search from the phone with its code. The phone records the rescuer's track with the
-  screen locked, keeps it without signal and sends it when it can. The website doesn't draw
-  tracks yet.
+  screen locked, keeps it without signal and sends it when it can.
 - Building blocks for later tickets: walking time over terrain, and reading photos from a
   camera's email.
 
@@ -101,9 +102,8 @@ npx expo run:android --variant release                   # app and JavaScript in
 - While changing the code, `npx expo run:android` without `--variant release` reloads on save.
 
 To join a search on the virtual phone, start one first (the website, or `POST
-/api/v1/trails/cathedral-rock/searches`). Signed-in people read its join code from the
-database (`SELECT join_code FROM searches`) until the website shows it. What the phone sends is
-at `/api/v1/searches/{id}/rescuers` and `/tracks`.
+/api/v1/trails/cathedral-rock/searches`). A leader finds its join code on the website
+under People. What the phone sends is at `/api/v1/searches/{id}/rescuers` and `/tracks`.
 
 To move the virtual phone, give it longitude, latitude and height. Android passes it on only
 while an app is asking for it:
