@@ -1,6 +1,6 @@
 # Tickets
 
-One ticket, one branch, one pull request. Each ends with a live demo and a checkpoint
+One ticket at a time, pushed in small commits. Each ends with a live demo and a sign-off
 before the next one starts.
 
 **Status:** `todo`, `doing`, `review` (waiting at a checkpoint), `done`
@@ -9,7 +9,7 @@ before the next one starts.
 
 | | Ticket | You can see | Status |
 | --- | --- | --- | --- |
-| T-01 | Spec and live data for Castle Rock | Pick the trail and watch each source load onto a map | doing |
+| T-01 | Spec and live data for Castle Rock | Pick the trail and watch each source load onto a map | review |
 | T-02 | Remove the old ranch app, keep the parts we reuse | Old version tagged, remaining tests pass | todo |
 | T-03 | Clickable designs for the phone and command map | Tap through a whole search | todo |
 

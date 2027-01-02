@@ -7,15 +7,15 @@ trail is selected. One failing source never blocks the others.
 
 | Source | What it gives | What came back | Refresh |
 | --- | --- | --- | --- |
-| [OpenStreetMap API](https://wiki.openstreetmap.org/wiki/API_v0.6) | Trails, including informal ones, peaks | 178 trail pieces, 44 informal | daily |
-| [Forest Service trails](https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_TrailNFSPublish_01/MapServer) | Official trails, numbers, allowed use | 39 records; no Castle Rock trail | daily |
+| [OpenStreetMap API](https://wiki.openstreetmap.org/wiki/API_v0.6) | Trails, including informal ones, peaks | 178 pieces: 163 trails (44 informal), 15 sidewalks | daily |
+| [Forest Service trails](https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_TrailNFSPublish_01/MapServer) | Official trails, numbers, allowed use | 32 records; no Castle Rock trail | daily |
 | [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) | Elevation, for slope and walking time | 5 m grid | once |
-| [OpenStreetMap GPS traces](https://wiki.openstreetmap.org/wiki/API_v0.6#GPS_traces) | Where people really walk | 5,000 points on page one | weekly |
+| [OpenStreetMap GPS traces](https://wiki.openstreetmap.org/wiki/API_v0.6#GPS_traces) | Where people really walk | 5,000 points on page one; faster tracks removed | weekly |
 | [National Weather Service](https://www.weather.gov/documentation/services-web-api) | Hourly forecast and alerts | Flood Watch in force | 15 min |
 | [USGS water](https://waterservices.usgs.gov/) | Creek flow | Dry Beaver Creek, 0.15 cfs | 15 min |
 | [NIFC fire perimeters](https://data-nifc.opendata.arcgis.com/) | Active wildfires | none nearby | hourly |
 | Sunrise and sunset | Daylight left | calculated locally | live |
-| [Google News RSS](https://news.google.com/) | Recent rescue headlines, as links | Sedona rescue stories | hourly |
+| [Google News RSS](https://news.google.com/) | Recent rescue headlines, as links | Rescue stories about the trail's landmarks and about Sedona | hourly |
 | [iNaturalist](https://api.inaturalist.org/v1/docs/) | Dated sightings, so recent foot traffic and wildlife | 7,197 within 2 km | daily |
 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/Commons:API) | Located photos of landmarks | 50 files | weekly |
 
@@ -27,6 +27,14 @@ USGS, NOAA/NWS, NIFC, iNaturalist. Photos keep their own credit and licence.
 News and posts give background to the search leader. They **don't change the
 percentages**: a headline is rarely precise about place or time. A person can turn a
 report into a clue, with a location and a time.
+
+Google News is searched twice: once for the trail's landmarks (up to five years back)
+and once for Sedona hiker rescues (two years). A headline is kept only if its title names
+the place and an incident. Google's feed is for personal, non-commercial use, so it must
+be replaced before any commercial use.
+
+GPS track pieces with a median speed above 7 m/s are removed, to leave out cars and other
+fast travel. Slow driving can still get through.
 
 ## Linked, not ingested
 
