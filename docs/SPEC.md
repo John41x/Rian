@@ -4,20 +4,22 @@ When a hiker goes missing, rescuers need to know which trail to check next. Rian
 gives a search team one shared map. Each stretch of trail carries a chance that the
 hiker is there, and the numbers change as people search and evidence comes in.
 
-It started with getting lost on Castle Rock in Sedona, so that is the first map.
+It started with getting lost on Cathedral Rock in Sedona, so that is the first map.
 
 ## Who uses it
 
 - **Rescuer** (Android phone): where am I going, what has been covered, add a clue.
 - **Search leader** (laptop): what to search next, who is free, what changed.
 
-## Proof of concept: Castle Rock, Sedona
+## Proof of concept: Cathedral Rock, Sedona
 
-- Location: 34.7946, -111.7702, next to the Village of Oak Creek, Yavapai County.
-- OpenStreetMap has a 1.2 km "Castle Rock Social Trail" tagged `informal=yes`. It
-  meets the Made in the Shade Trail at its north end.
-- The Forest Service trail layer doesn't list it. A team working only from the
-  official map would not see the path, so the two sources are always compared.
+- Location: 34.8200, -111.7932, Yavapai County.
+- Cathedral Rock Trail is official, Forest Service number 170: about 0.6 miles from the
+  Back O' Beyond Road end up to the saddle.
+- Informal paths run around it that the Forest Service doesn't list. In the area loaded
+  on 1 January 2027, 64 OpenStreetMap trail pieces were on the official map and 160 were
+  not. A team working only from the official map would miss them, so the two sources are
+  always compared.
 
 ## The simulation rule
 

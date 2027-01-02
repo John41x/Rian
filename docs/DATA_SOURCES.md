@@ -1,22 +1,22 @@
 # Data sources
 
-Checked against Castle Rock, Sedona on 1 January 2027. Every source is fetched when a
+Checked against Cathedral Rock, Sedona on 1 January 2027. Every source is fetched when a
 trail is selected. One failing source never blocks the others.
 
 ## Used
 
 | Source | What it gives | What came back | Refresh |
 | --- | --- | --- | --- |
-| [OpenStreetMap API](https://wiki.openstreetmap.org/wiki/API_v0.6) | Trails, including informal ones, peaks | 178 pieces: 163 trails (44 informal), 15 sidewalks | daily |
-| [Forest Service trails](https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_TrailNFSPublish_01/MapServer) | Official trails, numbers, allowed use | 32 records; no Castle Rock trail | daily |
+| [OpenStreetMap API](https://wiki.openstreetmap.org/wiki/API_v0.6) | Trails, including informal ones, peaks | 236 pieces: 224 trails (41 marked informal), 12 town walkways | daily |
+| [Forest Service trails](https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_TrailNFSPublish_01/MapServer) | Official trails, numbers, allowed use | 27 records, including Cathedral Rock, number 170 | daily |
 | [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) | Elevation, for slope and walking time | 5 m grid | once |
-| [OpenStreetMap GPS traces](https://wiki.openstreetmap.org/wiki/API_v0.6#GPS_traces) | Where people really walk | 5,000 points on page one; faster tracks removed | weekly |
+| [OpenStreetMap GPS traces](https://wiki.openstreetmap.org/wiki/API_v0.6#GPS_traces) | Where people really walk | 14,606 points after removing 8 faster pieces | weekly |
 | [National Weather Service](https://www.weather.gov/documentation/services-web-api) | Hourly forecast and alerts | Flood Watch in force | 15 min |
-| [USGS water](https://waterservices.usgs.gov/) | Creek flow | Dry Beaver Creek, 0.15 cfs | 15 min |
+| [USGS water](https://waterservices.usgs.gov/) | Creek flow | Oak Creek near Sedona, 36 cfs | 15 min |
 | [NIFC fire perimeters](https://data-nifc.opendata.arcgis.com/) | Active wildfires | none nearby | hourly |
 | Sunrise and sunset | Daylight left | calculated locally | live |
-| [Google News RSS](https://news.google.com/) | Recent rescue headlines, as links | Rescue stories about the trail's landmarks and about Sedona | hourly |
-| [iNaturalist](https://api.inaturalist.org/v1/docs/) | Dated sightings, so recent foot traffic and wildlife | 7,197 within 2 km | daily |
+| [Google News RSS](https://news.google.com/) | Recent rescue headlines, as links | None naming Cathedral Rock in five years; 8 around Sedona | hourly |
+| [iNaturalist](https://api.inaturalist.org/v1/docs/) | Dated sightings, so recent foot traffic and wildlife | 5,539 within 2 km | daily |
 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/Commons:API) | Located photos of landmarks | 50 files | weekly |
 
 Attribution shown in the app: © OpenStreetMap contributors (ODbL), USDA Forest Service,
