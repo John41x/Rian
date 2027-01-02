@@ -136,6 +136,13 @@ export const TRAIL_LAYERS: Record<TrailKind, string[]> = {
 };
 export const HIT_LAYERS = ["hit-official", "hit-informal", "hit-unknown", "hit-focus"];
 
+// A search's areas, and the trail layers they stand in for.
+export const SEARCH_LAYERS = ["area-fill", "area-outline", "area-halo", "area-casing", "area-line",
+  "area-line-informal", "area-hit-trail", "area-hit-off"];
+export const PLAIN_LAYERS = ["casing-focus", "trail-focus", "trail-focus-informal", "name-focus",
+  "section-selected"];
+export const AREA_HITS = ["area-hit-trail", "area-hit-off"];
+
 // Widths are given at zoom 14 and thin out when zoomed out, so lines don't clump.
 const byZoom = (width: number): ExpressionSpecification => [
   "interpolate", ["linear"], ["zoom"], 11, width * 0.4, 14, width, 16, width * 1.35,
@@ -285,7 +292,42 @@ function addTrails(map: MapLibre, focusWay: number | undefined) {
   });
 }
 
+// Search areas, coloured by chance per acre. Off-trail ground is only tinted.
+function addAreas(map: MapLibre) {
+  map.addSource("areas", { type: "geojson", data: EMPTY });
+  const colour: ExpressionSpecification = ["match", ["get", "level"],
+    1, token("like-1"), 2, token("like-2"), 3, token("like-3"), 4, token("like-4"), 5, token("like-5"),
+    token("muted")];
+  const ground: ExpressionSpecification = ["==", ["geometry-type"], "Polygon"];
+  const line: ExpressionSpecification = ["==", ["geometry-type"], "LineString"];
+  const informal: ExpressionSpecification = ["==", ["get", "official"], false];
+  const hidden = { visibility: "none" } as const;
+  const add = (layer: LayerSpecification) =>
+    map.addLayer({ ...layer, layout: { ...hidden, ...layer.layout } } as LayerSpecification,
+      "name-unknown");
+
+  add({ id: "area-fill", type: "fill", source: "areas",
+    filter: ["all", ground, [">", ["get", "level"], 0]],
+    // Without antialiasing there are no hairlines between neighbouring areas.
+    paint: { "fill-color": colour, "fill-opacity": 0.18, "fill-antialias": false } });
+  add({ id: "area-outline", type: "line", source: "areas", filter: ["==", ["get", "id"], ""],
+    layout: round, paint: { "line-color": token("focus"), "line-width": 2.5 } });
+  add({ id: "area-halo", type: "line", source: "areas", filter: ["==", ["get", "id"], ""],
+    layout: round, paint: { "line-color": token("focus"), "line-width": byZoom(11) } });
+  add({ id: "area-casing", type: "line", source: "areas", filter: line, layout: round,
+    paint: { "line-color": "#FFFFFF", "line-width": byZoom(6.5) } });
+  add({ id: "area-line", type: "line", source: "areas", filter: ["all", line, ["!", informal]],
+    layout: round, paint: { "line-color": colour, "line-width": byZoom(4) } });
+  add({ id: "area-line-informal", type: "line", source: "areas", filter: ["all", line, informal],
+    paint: { "line-color": colour, "line-width": byZoom(4), "line-dasharray": [2, 0.8] } });
+  add({ id: "area-hit-trail", type: "line", source: "areas", filter: line,
+    paint: { "line-width": 16, "line-opacity": 0 } });
+  add({ id: "area-hit-off", type: "fill", source: "areas", filter: ground,
+    paint: { "fill-opacity": 0 } });
+}
+
 export function addOverlays(map: MapLibre, focusWay: number | undefined) {
   addRelief(map);
   addTrails(map, focusWay);
+  addAreas(map);
 }

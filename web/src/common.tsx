@@ -36,7 +36,11 @@ export function Header({ title, sub, email, onSignIn, onSignOut }: {
 }
 
 // Cancel asks first only when there is typing to lose.
-export function Cancel({ typed, onCancel }: { typed: boolean; onCancel: () => void }) {
+export function Cancel({ typed, what = "report", onCancel }: {
+  typed: boolean;
+  what?: string;
+  onCancel: () => void;
+}) {
   const [asking, setAsking] = useState(false);
   const cancel = useRef<HTMLButtonElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
@@ -56,8 +60,8 @@ export function Cancel({ typed, onCancel }: { typed: boolean; onCancel: () => vo
     );
   }
   return (
-    <div className="confirm" role="group" aria-label="Discard this report?">
-      <p>Discard this report?</p>
+    <div className="confirm" role="group" aria-label={`Discard this ${what}?`}>
+      <p>{`Discard this ${what}?`}</p>
       <button ref={keep} type="button" className="secondary" onClick={() => setAsking(false)}>Keep it</button>
       <button type="button" className="secondary" onClick={onCancel}>Discard</button>
     </div>

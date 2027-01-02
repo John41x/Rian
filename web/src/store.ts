@@ -23,6 +23,7 @@ export interface Incident extends NewIncident {
 export interface User {
   email: string;
   name: string; // full name, or email when there is none
+  leads: boolean; // may start and end searches
 }
 
 // status 0 means the server couldn't be reached.
@@ -46,7 +47,7 @@ function session(): Session | null {
   return JSON.parse(sessionStorage.getItem(KEY) ?? "null") as Session | null;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = session()?.token;
   let response: Response;
   try {
@@ -67,7 +68,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
-const post = <T>(path: string, body: object) => request<T>(path, {
+export const post = <T>(path: string, body: object) => request<T>(path, {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
@@ -99,16 +100,18 @@ const log = (trail: string) => `/api/v1/trails/${encodeURIComponent(trail)}/inci
 export const store = {
   user(): User | null {
     const saved = session();
-    return saved && { email: saved.email, name: saved.name };
+    return saved && { email: saved.email, name: saved.name, leads: saved.leads };
   },
 
   async signIn(email: string, password: string): Promise<User> {
     sessionStorage.removeItem(KEY);
     const { access_token: token, user } = await post<{
       access_token: string;
-      user: { email: string; full_name: string | null };
+      user: { email: string; full_name: string | null; role: "ADMIN" | "LEADER" | "RESCUER" };
     }>("/api/v1/auth/login", { email, password });
-    const signedIn = { email: user.email, name: user.full_name || user.email };
+    const signedIn = {
+      email: user.email, name: user.full_name || user.email, leads: user.role !== "RESCUER",
+    };
     sessionStorage.setItem(KEY, JSON.stringify({ ...signedIn, token }));
     return signedIn;
   },

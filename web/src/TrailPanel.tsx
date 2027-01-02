@@ -254,10 +254,13 @@ function SourceRow({ label, result }: { label: string; result: Results[SourceKey
   );
 }
 
-export function Loaded({ trail, results, sections, incidents, ...toggles }:
-  Toggles & { trail: Trail; results: Results; sections: Sections | null; incidents: ReactNode }) {
+export function Loaded({ trail, results, sections, search, incidents, ...toggles }:
+  Toggles & {
+    trail: Trail; results: Results; sections: Sections | null; search: ReactNode; incidents: ReactNode;
+  }) {
   return (
     <>
+      {search}
       <RightNow results={results} />
       {incidents}
       <Trails results={results} sections={sections} {...toggles} />

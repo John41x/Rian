@@ -4,9 +4,11 @@
 import type { Feature, LineString, Position } from "geojson";
 import type { GeoJSONSource, MapGeoJSONFeature, PointLike } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
+import type { Areas } from "./search";
 import type { Results, SectionProps, Sections, SourceKey, SpotProps, Trail, TrailProps } from "./api";
 import { isWeb } from "./format";
-import { addOverlays, baseStyle, HIT_LAYERS, TRAIL_LAYERS, type TrailKind } from "./map-style";
+import { addOverlays, AREA_HITS, baseStyle, HIT_LAYERS, PLAIN_LAYERS, SEARCH_LAYERS, TRAIL_LAYERS,
+  type TrailKind } from "./map-style";
 import type { Incident, Spot } from "./store";
 
 const FEET_PER_METRE = 3.28084;
@@ -15,8 +17,20 @@ const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 export type Shown = Record<TrailKind, boolean>;
 
-// "browse" shows popups; "place" takes a spot from a click; "locked" does neither.
-export type Mode = { name: "browse" | "locked" } | { name: "place"; onPick: (spot: Spot) => void };
+// "browse" shows popups; "place" takes a spot from a click; "search" picks a search area;
+// "locked" does none of these.
+export type Mode = { name: "browse" | "locked" } | { name: "place"; onPick: (spot: Spot) => void }
+  | { name: "search"; onPick: (id: string | null) => void };
+
+// A search as the map draws it. Make a new object only when something on it changes.
+export interface SearchLayers {
+  areas: Areas | null;
+  levels: Map<string, number>;
+  selected: string | null;
+  // Labelled with their chance.
+  labels: { id: string; text: string }[];
+  onSelect: (id: string) => void;
+}
 
 // A teardrop with an exclamation mark. Fixed markup, never built from outside text.
 const PIN = `<svg viewBox="0 0 30 38" width="30" height="38" aria-hidden="true">
@@ -112,6 +126,10 @@ export interface MapController {
   draw(results: Results, trail: Trail): void;
   setShown(shown: Shown): void;
   setSections(sections: Sections): void;
+  // null shows the trail map again.
+  setSearch(search: SearchLayers | null): void;
+  setSeen(spot: Spot | null, note: string): void;
+  frameSpot(spot: Spot): void;
   setMode(mode: Mode): void;
   visibleCentre(): Spot;
   setPins(incidents: Incident[], selected: string | null, onSelect: (id: string) => void): void;
@@ -213,7 +231,91 @@ export async function createMap(
   // Marker clicks also reach the map; they are the marker's business.
   const onPin = (event: Event) => !!(event.target as Element).closest?.(".pin");
 
+  // --- The search ---
+
+  let search: SearchLayers | null = null;
+  let seen: maplibregl.Marker | null = null;
+  const labels: maplibregl.Marker[] = [];
+
+  // A stretch of trail wins over the ground it crosses.
+  function areaAt(point: maplibregl.Point): string | null {
+    if (!search?.areas) return null;
+    for (const layer of AREA_HITS) {
+      const hit = map.queryRenderedFeatures(point, { layers: [layer] })[0];
+      if (hit) return hit.properties.id as string;
+    }
+    return null;
+  }
+
+  function hoverArea(point: maplibregl.Point, at: maplibregl.LngLat) {
+    const id = areaAt(point);
+    const area = search?.areas?.features.find((f) => f.properties.id === id);
+    map.getCanvas().style.cursor = area ? "pointer" : "";
+    if (area) popup.setLngLat(at).setDOMContent(el("div", area.properties.name)).addTo(map);
+    else popup.remove();
+  }
+
+  // A point on the area's own shape to hang its label on.
+  function anchorOf({ geometry }: Areas["features"][number]) {
+    if (geometry.type === "LineString") return midpoint(geometry.coordinates);
+    const parts = geometry.type === "MultiPolygon" ? geometry.coordinates.map((p) => p[0])
+      : geometry.coordinates;
+    return midpoint(parts.reduce((a, b) => (b.length > a.length ? b : a)));
+  }
+
+  function showSearchLayers(on: boolean) {
+    for (const id of SEARCH_LAYERS) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+    for (const id of PLAIN_LAYERS) map.setLayoutProperty(id, "visibility", on ? "none" : "visible");
+    for (const kind of Object.keys(shown) as TrailKind[]) {
+      for (const id of TRAIL_LAYERS[kind]) {
+        // Trail names stay, so the areas can be told apart.
+        const visible = shown[kind] && (!on || id.startsWith("name-"));
+        map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
+      }
+    }
+  }
+
+  function drawSearch(next: SearchLayers | null) {
+    if (!!next !== !!search) {
+      hidePopup();
+      showSearchLayers(!!next);
+    }
+    const before = search;
+    search = next;
+    labels.splice(0).forEach((marker) => marker.remove());
+    if (before?.areas !== next?.areas || before?.levels !== next?.levels) {
+      map.getSource<GeoJSONSource>("areas")!.setData({
+        type: "FeatureCollection",
+        features: (next?.areas?.features ?? []).map((f) => ({
+          type: "Feature",
+          geometry: f.geometry,
+          properties: {
+            id: f.properties.id, level: next!.levels.get(f.properties.id) ?? 0,
+            official: f.properties.official ?? null,
+          },
+        })),
+      });
+    }
+    for (const [id, type] of [["area-halo", "LineString"], ["area-outline", "Polygon"]]) {
+      map.setFilter(id, ["all", ["==", ["geometry-type"], type], ["==", ["get", "id"], next?.selected ?? ""]]);
+    }
+    for (const { id, text } of next?.labels ?? []) {
+      const area = next!.areas!.features.find((f) => f.properties.id === id)!;
+      const button = el("button", text) as HTMLButtonElement;
+      button.type = "button";
+      button.className = `tag${id === next!.selected ? " selected" : ""}`;
+      button.setAttribute("aria-label", `${area.properties.name}, ${text}`);
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        next!.onSelect(id);
+      });
+      const [lon, lat] = anchorOf(area);
+      labels.push(new maplibregl.Marker({ element: button }).setLngLat([lon, lat]).addTo(map));
+    }
+  }
+
   map.on("mousemove", (event) => {
+    if (mode.name === "search") return hoverArea(event.point, event.lngLat);
     if (mode.name !== "browse") return;
     const feature = featureAt(event.point);
     map.getCanvas().style.cursor = feature ? "pointer" : "";
@@ -223,6 +325,10 @@ export async function createMap(
   });
   map.on("click", (event) => {
     if (onPin(event.originalEvent)) return;
+    if (mode.name === "search") {
+      dismissDetail?.();
+      mode.onPick(areaAt(event.point));
+    }
     if (mode.name === "place") mode.onPick({ lat: event.lngLat.lat, lon: event.lngLat.lng });
     if (mode.name !== "browse") return;
     dismissDetail?.();
@@ -246,7 +352,9 @@ export async function createMap(
   function visibleArea() {
     const { clientWidth: width, clientHeight: height } = container;
     const panel = document.getElementById("panel")!.getBoundingClientRect();
-    return { left: panel.right, width: width - panel.right, height, fullWidth: width };
+    // During a search the map starts where the panel ends, so nothing of it is covered.
+    const left = Math.max(0, panel.right - container.getBoundingClientRect().left);
+    return { left, width: width - left, height, fullWidth: width };
   }
 
   // --- Incident pins ---
@@ -269,6 +377,24 @@ export async function createMap(
     frame(trail) {
       const padding = { top: 40, bottom: 40, right: 40, left: 400 + 56 };
       map.fitBounds(trail.view, { padding, duration: 0 });
+    },
+
+    setSearch: drawSearch,
+
+    setSeen(spot, note) {
+      seen?.remove();
+      seen = null;
+      if (!spot) return;
+      const element = el("div", undefined, el("i"), el("span", note));
+      element.className = "seen";
+      // Labelled to the left, clear of the figures on the areas around it.
+      seen = new maplibregl.Marker({ element, anchor: "right", offset: [8, 0] })
+        .setLngLat([spot.lon, spot.lat]).addTo(map);
+    },
+
+    frameSpot(spot) {
+      map.resize();
+      map.jumpTo({ center: [spot.lon, spot.lat], zoom: 13.4 });
     },
 
     draw(results, trail) {

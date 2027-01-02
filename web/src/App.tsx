@@ -9,12 +9,17 @@ import { emptyDraft, IncidentForm, PlaceStep, typed, type Draft } from "./LogInc
 import type { MapController, Shown } from "./map";
 import { MapView } from "./MapView";
 import { SignIn } from "./SignIn";
+import { levels as levelsOf, percent, ranked, searchApi, snap, useSearch, type NewSearch } from "./search";
+import { AreaDetail, SearchEntry, SearchList, TopStrip } from "./SearchView";
+import { emptySearch, StartSearch, type SearchDraft } from "./StartSearch";
 import { ApiError, store, type Incident, type NewIncident, type Spot, type User } from "./store";
-import { toZoneInput } from "./format";
+import { clock, toZoneInput } from "./format";
 import { Checklist, Chooser, Loaded } from "./TrailPanel";
 import { useIncidents } from "./useIncidents";
 
 type View = "main" | "signin" | "place" | "form";
+// What the main view is about: the trail, setting up a search, or the open search.
+type Screen = "trail" | "start" | "search";
 
 export function App() {
   const [map, setMap] = useState<MapController | null>(null);
@@ -33,6 +38,10 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
   const [detailBox] = useState(() => document.createElement("div"));
+  const [screen, setScreen] = useState<Screen>("trail");
+  const [tab, setTab] = useState<"next" | "log">("next");
+  const [area, setArea] = useState<string | null>(null);
+  const [starting, setStarting] = useState<SearchDraft>(emptySearch);
 
   const content = useRef<HTMLDivElement>(null);
   const focusNext = useRef<string | null>(null);
@@ -48,10 +57,16 @@ export function App() {
     focusNext.current = null;
   });
 
-  // While logging, the stylesheet lets clicks through earlier pins to the map.
+  // While logging or placing, the stylesheet lets clicks through earlier pins to the map.
+  const placing = screen === "start" && view === "main" && starting.step === "seen";
   useEffect(() => {
-    document.body.dataset.view = view;
-  }, [view]);
+    document.body.dataset.view = placing ? "place" : view;
+  }, [view, placing]);
+  // The layout follows: a search takes the sides of the window, the rest floats one panel.
+  useEffect(() => {
+    document.body.dataset.screen = screen;
+    if (content.current) content.current.scrollTop = 0;
+  }, [screen]);
 
   useEffect(() => {
     if (panelUp) content.current!.scrollTop = 0;
@@ -89,13 +104,29 @@ export function App() {
     setDraft((d) => ({ ...d, spot: inside ? spot : d.spot && { ...d.spot } }));
   }, [trail]);
 
+  // Where they were last seen, moved onto a trail when one is within 50 m.
+  const placeSeen = useCallback((spot: Spot) => {
+    if (!trail) return;
+    const [west, south, east, north] = trail.bbox;
+    if (!(west <= spot.lon && spot.lon <= east && south <= spot.lat && spot.lat <= north)) {
+      setRefused("That spot is outside this map");
+      return;
+    }
+    setRefused("");
+    const found = snap(spot, sections);
+    setStarting((d) => ({ ...d, seen: { spot: found.spot, on: found.on, trail: found.trail } }));
+  }, [trail, sections]);
+
   useEffect(() => {
     if (!map) return;
     if (view === "place") map.setMode({ name: "place", onPick: placeSpot });
-    else map.setMode({ name: view === "form" ? "locked" : "browse" });
+    else if (view === "form") map.setMode({ name: "locked" });
+    else if (placing) map.setMode({ name: "place", onPick: placeSeen });
+    else if (screen === "search") map.setMode({ name: "search", onPick: setArea });
+    else map.setMode({ name: screen === "start" ? "locked" : "browse" });
     const logging = view === "place" || view === "form";
     map.setDraft(logging ? draft.spot : null, view === "place" ? placeSpot : null);
-  }, [map, view, draft.spot, placeSpot]);
+  }, [map, view, screen, placing, draft.spot, placeSpot, placeSeen]);
 
   const closeDetail = useCallback(() => {
     map?.closeDetail();
@@ -107,6 +138,109 @@ export function App() {
   const draftOwner = useRef<string | null>(null);
   const { incidents, updated, failed, refresh, clear, setIncidents } =
     useIncidents(user, trail?.slug, sessionEnded);
+
+  const current = useSearch(user, trail?.slug, sessionEnded);
+  const { search, areas } = current;
+  const order = useMemo(() => (areas ? ranked(areas) : []), [areas]);
+  const levels = useMemo(() => (areas ? levelsOf(areas) : new Map<string, number>()), [areas]);
+  const chosen = order.find((a) => a.id === area);
+
+  useEffect(() => {
+    if (!map) return;
+    if (screen !== "search") {
+      map.setSearch(null);
+      return;
+    }
+    // The three to search first, and whichever is picked, carry their chance on the map.
+    const first = order.filter((a) => a.chance > 0).slice(0, 3);
+    const labelled = [...first, ...(chosen && !first.includes(chosen) ? [chosen] : [])];
+    map.setSearch({
+      areas, levels, selected: area,
+      labels: labelled.map((a) => ({ id: a.id, text: percent(a.chance) })),
+      onSelect: setArea,
+    });
+  }, [map, screen, areas, levels, order, area, chosen]);
+
+  useEffect(() => {
+    if (!map) return;
+    if (screen === "search" && search) map.setSeen(search, `Last seen ${clock(search.seen_at)}`);
+    else if (screen === "start" && starting.seen) map.setSeen(starting.seen.spot, "Last seen");
+    else map.setSeen(null, "");
+  }, [map, screen, search, starting.seen]);
+
+  // Once for each search opened: the ground around where they were last seen.
+  const framed = useRef<string | null>(null);
+  useEffect(() => {
+    if (screen !== "search") framed.current = null;
+    else if (map && search && framed.current !== search.id) {
+      framed.current = search.id;
+      map.frameSpot(search);
+    }
+  }, [map, screen, search]);
+
+  function openSearch() {
+    closeDetail();
+    setArea(null);
+    setTab("next");
+    setScreen("search");
+    current.refresh();
+  }
+
+  function closeSearch() {
+    closeDetail();
+    setScreen("trail");
+    setArea(null);
+    if (search?.ended_at) current.show(null);
+  }
+
+  function startSearch() {
+    closeDetail();
+    // An unfinished one is picked up again.
+    setStarting((d) => (d.description ? d : { ...emptySearch, id: crypto.randomUUID() }));
+    setRefused("");
+    setScreen("start");
+  }
+
+  function cancelStart() {
+    setStarting(emptySearch);
+    setRefused("");
+    setScreen("trail");
+    focusNext.current = "start-search";
+  }
+
+  async function start(added: NewSearch) {
+    let started;
+    try {
+      started = await searchApi.start(trail!.slug, added);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) {
+        // Someone else started one first.
+        if (error instanceof ApiError && error.status === 409) current.refresh();
+        throw error;
+      }
+      sessionEnded();
+      return;
+    }
+    setStarting(emptySearch);
+    current.show(started);
+    setArea(null);
+    setTab("next");
+    setScreen("search");
+    current.refresh();
+  }
+
+  async function endSearch() {
+    try {
+      await searchApi.end(search!.id);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
+      sessionEnded();
+      return;
+    }
+    current.show(null);
+    setScreen("trail");
+    setArea(null);
+  }
 
   function sessionEnded() {
     if (user) draftOwner.current = user.email;
@@ -166,6 +300,9 @@ export function App() {
     setUser(null);
     clear();
     setDraft(emptyDraft);
+    setStarting(emptySearch);
+    setScreen("trail");
+    setArea(null);
     focusNext.current = "sign-in";
   }
 
@@ -216,6 +353,29 @@ export function App() {
   };
   const open = incidents.find((i) => i.id === selected);
 
+  const log = (
+    <Incidents user={user} incidents={incidents} updated={updated} failed={failed} trail={focusTrail}
+      selected={selected} fresh={fresh} onSignIn={account.onSignIn} onLog={startLog} onSelect={showIncident} />
+  );
+
+  function searchScreen() {
+    return (
+      <>
+        <div className="tabs">
+          <button type="button" aria-current={tab === "next" ? "page" : undefined}
+            onClick={() => { closeDetail(); setTab("next"); }}>Search next</button>
+          <button type="button" aria-current={tab === "log" ? "page" : undefined}
+            onClick={() => { setArea(null); setTab("log"); }}>Log</button>
+        </div>
+        {/* Kept while hidden, so "Show all" stays as it was left. */}
+        <div hidden={tab !== "next"}>
+          <SearchList current={current} levels={levels} selected={area} onSelect={setArea} />
+        </div>
+        <div hidden={tab !== "log"} className="pad log">{tab === "log" && log}</div>
+      </>
+    );
+  }
+
   function trailScreen() {
     if (trails === undefined) return null;
     if (trails === null) {
@@ -244,11 +404,12 @@ export function App() {
         <Header title={trail.name} sub={panelUp ? trail.area : undefined} {...account} />
         {panelUp ? (
           <Loaded trail={trail} results={results} sections={sections} shown={shown}
+            search={
+              <SearchEntry user={user} current={current} onOpen={openSearch} onStart={startSearch}
+                onSignIn={account.onSignIn} />
+            }
             onToggle={(kind) => setShown((s) => ({ ...s, [kind]: !s[kind] }))}
-            incidents={
-              <Incidents user={user} incidents={incidents} updated={updated} failed={failed} trail={focusTrail} selected={selected}
-                fresh={fresh} onSignIn={account.onSignIn} onLog={startLog} onSelect={showIncident} />
-            } />
+            incidents={log} />
         ) : <Checklist trail={trail} results={results} />}
       </>
     );
@@ -256,10 +417,20 @@ export function App() {
 
   return (
     <>
+      {screen === "search" && search && (
+        <TopStrip search={search} daylight={results.daylight} leads={!!user?.leads}
+          onEnd={endSearch} onClose={closeSearch} />
+      )}
       <MapView onReady={onMapReady} />
-      <aside id="panel" aria-label="Trail information">
+      <aside id="panel" aria-label={screen === "search" ? "Search" : "Trail information"}>
         <div id="content" ref={content}>
-          {view === "signin" && <SignIn notice={notice} onSubmit={signIn} onBack={() => show("main", "sign-in")} />}
+          {view === "signin" && (
+            <SignIn notice={notice} onSubmit={signIn} onBack={() => {
+              // A search can't be shown to someone signed out.
+              if (!user) setScreen("trail");
+              show("main", "sign-in");
+            }} />
+          )}
           {view === "place" && (
             <PlaceStep draft={draft} refused={refused} onUse={useSpot} onCancel={cancelLog}
               onCentre={() => map && placeSpot(map.visibleCentre())} />
@@ -269,10 +440,22 @@ export function App() {
               onChange={(changes) => setDraft((d) => ({ ...d, ...changes }))}
               onChangeSpot={() => show("place")} />
           )}
+          {view === "main" && screen === "start" && (
+            <StartSearch draft={starting} refused={refused} onStart={start} onCancel={cancelStart}
+              onChange={(changes) => setStarting((d) => ({ ...d, ...changes }))}
+              onCentre={() => map && placeSeen(map.visibleCentre())} />
+          )}
+          {view === "main" && screen === "search" && searchScreen()}
           {/* Kept on the page while hidden, so open sections stay open. */}
-          <div hidden={view !== "main"}>{trailScreen()}</div>
+          <div hidden={view !== "main" || screen !== "trail"}>{trailScreen()}</div>
         </div>
       </aside>
+      {screen === "search" && chosen && areas && (
+        <AreaDetail area={chosen} areas={areas} level={levels.get(chosen.id) ?? 0} onClose={() => {
+          setArea(null);
+          focusNext.current = `area-${chosen.id}`;
+        }} />
+      )}
       {open && createPortal(<IncidentDetail key={open.id} incident={open} onClose={() => {
         closeDetail();
         focusNext.current = `incident-${open.id}`;
