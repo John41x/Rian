@@ -12,16 +12,16 @@ before the next one starts.
 | T-01 | Spec and live data for Cathedral Rock | Pick the trail and watch each source load onto a map | done |
 | T-02 | Remove the old ranch app, keep the parts we reuse | Old version tagged, remaining tests pass | done |
 | T-03 | Incident log: the team records a report with time, place and who logged it | Log a report and see it listed and on the map | done |
-| T-04 | Clickable designs for the phone and command map | Tap through a whole search | doing |
+| T-04 | Clickable designs for the phone and command map | Tap through a whole search | done |
 | T-17 | Host on AWS | The website opens from a public link | todo |
 
 ## Where to look
 
 | | Ticket | You can see | Status |
 | --- | --- | --- | --- |
-| T-05 | Split trails into sections, store in PostGIS | Tap any stretch of trail | doing |
+| T-05 | Split trails into sections, store in PostGIS | Tap any stretch of trail | done |
 | T-06 | Chance per section, with reasons | Enter a last-seen point and the map colours in | todo |
-| T-07 | Score against real lost-hiker cases | Scorecard next to plain circles | todo |
+| T-07 | Score against real lost-hiker cases | Scorecard next to plain circles | doing |
 
 ## Rescuer app
 
