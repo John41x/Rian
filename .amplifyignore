@@ -1,7 +1,13 @@
-# Only the dashboard is hosted on Amplify; keep the Python service out of the upload
-/src/
+# Amplify only builds the page from src/web and scripts/
+/src/auth/
+/src/photos/
+/src/sources/
+/src/terrain/
+/src/*.py
+/src/*.sql
 /tests/
-/tools/
+/docs/
 /data/
+/.env
 /HANDOFF.md
 *.pt

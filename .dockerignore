@@ -1,16 +1,5 @@
-.git
-.github
-.venv
-.env
-.env.*
-!.env.example
-__pycache__
-*.py[cod]
-.pytest_cache
-data/snapshots
-*.pt
-*.onnx
-*.db
-*.sqlite
-tests
-README.md
+# The image only needs requirements.txt and src/
+*
+!requirements.txt
+!src
+**/__pycache__

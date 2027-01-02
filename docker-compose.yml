@@ -1,13 +1,11 @@
 services:
   db:
     image: kartoza/postgis:16-3.4
-    container_name: rian_db
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-rian}
       POSTGRES_USER: ${POSTGRES_USER:-rian}
-      POSTGRES_PASS: ${POSTGRES_PASSWORD:-rian_dev_password}
-      POSTGRES_PORT: 5432
+      POSTGRES_PASS: ${POSTGRES_PASSWORD:-rian_secret_password}
       ALLOW_IP_RANGE: 0.0.0.0/0
       FORCE_SSL: "FALSE"
     ports:
@@ -15,17 +13,15 @@ services:
     volumes:
       - postgis_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "PGPASSWORD=${POSTGRES_PASSWORD:-rian_dev_password} psql -h localhost -U ${POSTGRES_USER:-rian} -d ${POSTGRES_DB:-rian} -c 'SELECT 1;'"]
+      test: ["CMD-SHELL", "PGPASSWORD=$$POSTGRES_PASS psql -h localhost -U $$POSTGRES_USER -d $$POSTGRES_DB -c 'SELECT 1'"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: rian_app
+    build: .
     restart: unless-stopped
+    command: sh -c "python -m src.setup_db && exec python -m uvicorn src.app:app --host 0.0.0.0 --port 8140"
     depends_on:
       db:
         condition: service_healthy
@@ -35,27 +31,15 @@ services:
       POSTGRES_PORT: 5432
       POSTGRES_DB: ${POSTGRES_DB:-rian}
       POSTGRES_USER: ${POSTGRES_USER:-rian}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rian_dev_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rian_secret_password}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-rian-dev-jwt-secret-change-in-production}
       FIRST_SUPERUSER: ${FIRST_SUPERUSER:-admin@rian.internal}
       FIRST_SUPERUSER_PASSWORD: ${FIRST_SUPERUSER_PASSWORD:-rian_admin_secret}
-      SMTP_AUTH_USERNAME: ${SMTP_AUTH_USERNAME:-}
-      SMTP_AUTH_PASSWORD: ${SMTP_AUTH_PASSWORD:-}
-      SMTP_ALLOW_ANONYMOUS_DEV: ${SMTP_ALLOW_ANONYMOUS_DEV:-false}
-      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
-      COT_MOCK_MODE: ${COT_MOCK_MODE:-true}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
-      RIAN_START_ENGINE: ${RIAN_START_ENGINE:-0}
-      STORAGE_ROOT: /app/data/snapshots
     ports:
-      - "${APP_PORT:-8000}:8000"
+      - "8140:8140"
     volumes:
       - rian_data:/app/data
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/health || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
 
 volumes:
   postgis_data:

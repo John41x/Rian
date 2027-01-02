@@ -27,17 +27,8 @@ jobs:
           --health-retries 12
 
     env:
-      ENVIRONMENT: development
-      POSTGRES_HOST: 127.0.0.1
-      POSTGRES_PORT: 5434
-      POSTGRES_DB: rian
-      POSTGRES_USER: rian
       POSTGRES_PASSWORD: rian_ci_password
       JWT_SECRET_KEY: ci-test-jwt-secret-value-at-least-32-bytes-long
-      FIRST_SUPERUSER: admin@rian.internal
-      FIRST_SUPERUSER_PASSWORD: ci-admin-password
-      RIAN_INFERENCE_MOCK: "1"
-      COT_MOCK_MODE: "true"
 
     steps:
       - uses: actions/checkout@v4
@@ -47,21 +38,8 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgdal-dev libgeos-dev libproj-dev libpq-dev
+      - run: pip install -r requirements-dev.txt
 
-      - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt ruff
+      - run: ruff check src tests
 
-      - name: Lint with ruff
-        run: ruff check src tests tools
-
-      - name: Initialize PostGIS schema and synthetic GIS fixtures
-        run: python -m src.main init-db
-
-      - name: Run pytest
-        run: pytest tests/ --ignore=tests/test_web/test_selenium_responsive.py -q
+      - run: pytest -q
