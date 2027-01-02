@@ -16,11 +16,12 @@ interface Props {
   onHover?: (id: SectionId | null) => void;
   list?: Section[];
   people?: Person[];
+  searched?: typeof SEARCHED;
   seenAt?: number | null; // along this trail; null when they were last seen elsewhere
 }
 
 export function Profile({ from = 0, height, selected, hovered, me, onSelect, onHover,
-  list = SECTIONS, people = RESCUERS, seenAt = LAST_SEEN.at }: Props) {
+  list = SECTIONS, people = RESCUERS, searched = SEARCHED, seenAt = LAST_SEEN.at }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -101,7 +102,7 @@ export function Profile({ from = 0, height, selected, hovered, me, onSelect, onH
                 })}>
                 <rect x={x(a)} y={0} width={x(s.to) - x(a)} height={height} fill="transparent" />
                 <path className="fill" d={area(a, s.to)} style={{ fill: `var(--like-${level(s.percent)})` }} />
-                {SEARCHED.filter((r) => r.line === "main" && r.from < s.to && r.to > s.from && r.to > from)
+                {searched.filter((r) => r.line === "main" && r.from < s.to && r.to > s.from && r.to > from)
                   .map((r) => [Math.max(r.from, s.from, from), Math.min(r.to, s.to)])
                   .filter(([start, end]) => end - start > 5)
                   .map(([start, end]) => <path key={start} d={area(start, end)} fill="url(#hatch)" />)}

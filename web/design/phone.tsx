@@ -1,20 +1,20 @@
 import "./common";
 import "./phone.css";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { JOIN_CODE, NOTICE } from "./examples";
-import { Found, type Report } from "./phone/Found";
+import { Found } from "./phone/Found";
 import { Code, Location, Name } from "./phone/Join";
-import { Done, Offer, Thanks, Trail, Wait } from "./phone/Section";
+import { Offer, Thanks, Trail, Wait } from "./phone/Section";
 import { go, useRoute } from "./route";
 import type { Look } from "./TrailMap";
 
 const JUMPS = [["join", "Join"], ["wait", "Waiting"], ["new", "New section"], ["go", "Trail"],
-  ["found", "Found"], ["done", "Done"]];
+  ["found", "Found"], ["done", "Searched"]];
 
 function Phone() {
-  const [page = "join", part, extra] = useRoute("join");
+  const [page = "join", part] = useRoute("join");
   const [look, setLook] = useState<Look>(
     () => (new URLSearchParams(location.search).get("look") === "night" ? "night" : "day"));
   // Set during render, so the map and the styles read the same tokens.
@@ -22,15 +22,22 @@ function Phone() {
   const [signal, setSignal] = useState(false);
   const [name, setName] = useState("");
   const [declined, setDeclined] = useState(false);
-  const [report, setReport] = useState<Report>({ note: "", photo: "" });
+  // "Area searched" can be taken back for ten seconds.
+  const [undoable, setUndoable] = useState(false);
+  useEffect(() => {
+    if (!undoable) return;
+    const timer = setTimeout(() => setUndoable(false), 10000);
+    return () => clearTimeout(timer);
+  }, [undoable]);
 
   const screen = page === "join"
     ? part === "name" ? <Name name={name} setName={setName} /> : part === "location" ? <Location /> : <Code />
     : page === "wait" ? <Wait name={name} declined={declined} look={look} signal={signal} />
       : page === "new" ? <Offer onDecline={() => setDeclined(true)} />
-        : page === "found" ? <Found step={part} condition={extra} signal={signal} report={report} setReport={setReport} />
-          : page === "done" ? part === "thanks" ? <Thanks look={look} signal={signal} /> : <Done />
-            : <Trail look={look} signal={signal} />;
+        : page === "found" ? <Found sent={part === "sent"} signal={signal} />
+          : page === "done" ? <Thanks look={look} signal={signal}
+            onUndo={undoable ? () => { setUndoable(false); go("go/arrived", true); } : null} />
+            : <Trail arrived={part === "arrived"} look={look} signal={signal} onSearched={() => setUndoable(true)} />;
 
   return (
     <div className="page">
@@ -56,7 +63,7 @@ function Phone() {
         ))}
       </nav>
 
-      <main className="frame" key={`${page}/${part}/${extra}`}>{screen}</main>
+      <main className="frame" key={`${page}/${part}`}>{screen}</main>
 
       <p className="notice-line">{NOTICE}{page === "join" && !part ? ` The code here is ${JOIN_CODE}.` : ""}</p>
     </div>

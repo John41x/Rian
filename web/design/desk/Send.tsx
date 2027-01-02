@@ -25,7 +25,7 @@ export function Send({ search, section }: { search: Search; section: Section }) 
               onChange={() => setChosen(r.name)} />
             <span>
               <strong>{r.name}</strong>
-              <span>{r.blocked || `${r.miles.toFixed(1)} mi away, reported ${r.note}`}</span>
+              <span>{r.blocked || `Free, ${r.miles.toFixed(1)} mi away, reported ${r.note}`}</span>
             </span>
           </label>
         ))}
@@ -50,7 +50,7 @@ export function Undo({ search }: { search: Search }) {
     const timer = setTimeout(() => setGone(last), 10000);
     return () => clearTimeout(timer);
   }, [last]);
-  if (!last || last === gone) return null;
+  if (!last || last.done || last === gone) return null;
   return (
     <div className="toast" role="status">
       <span>{last.name} sent</span>

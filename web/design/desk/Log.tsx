@@ -25,7 +25,7 @@ export function Timeline({ search, selected }: { search: Search; selected?: stri
         {search.log.map((e) => (
           <li key={e.id} className={e.id === selected ? "selected" : ""}>
             <button type="button" className="entry" aria-pressed={e.id === selected}
-              onClick={() => go(e.id === "find" ? "find" : `log/${e.id}`)}>
+              onClick={() => go(`log/${e.id}`)}>
               <time dateTime={e.time}>{clock(e.time)}</time>
               <span>
                 <strong>{e.what}</strong>

@@ -4,14 +4,14 @@ import "./desk.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { clock } from "../src/format";
-import { FindBar, FindPanel } from "./desk/Find";
+import { FoundBar, Searched } from "./desk/Bars";
 import { NewIncident, Timeline } from "./desk/Log";
 import { Detail, Ranked } from "./desk/Ranked";
 import { routes, useSearch, type Search } from "./desk/search";
 import { Send, Undo } from "./desk/Send";
 import { Code, Review, SeenWhen, SeenWhere, Who } from "./desk/Start";
-import { NOTICE, NOW, SEARCHED, type SectionId } from "./examples";
-import { geo, PLACES, snap, walk } from "./geo";
+import { FOUND, ME, NOTICE, NOW, type SectionId } from "./examples";
+import { geo, PLACES, pointAt, snap, walk } from "./geo";
 import { Profile } from "./Profile";
 import { go, useRoute } from "./route";
 import { TrailMap, type MapData } from "./TrailMap";
@@ -58,36 +58,33 @@ function Desk() {
   const centre = useRef<(() => [number, number]) | null>(null);
   const starting = page === "start";
   const section = search.sections.find((s) => s.id === part);
-  const selected = (page === "search" || page === "send") && section ? section.id
-    : page === "find" && search.find ? "upper" : null;
+  const selected = (page === "search" || page === "send") && section ? section.id : null;
   const picking = page === "log" && part === "new";
   const pickingSeen = starting && part === "seen";
   const entry = page === "log" && part !== "new" ? search.log.find((e) => e.id === part) : undefined;
 
   useEffect(() => {
-    const close = (event: KeyboardEvent) => event.key === "Escape" && (page === "search" || page === "find") && go("search");
+    const close = (event: KeyboardEvent) => event.key === "Escape" && page === "search" && go("search");
     addEventListener("keydown", close);
     return () => removeEventListener("keydown", close);
   }, [page]);
-  // A find can be opened straight from its address.
-  useEffect(() => { if (page === "find" && !search.find) search.findArrives(); }, [page]);
-
-  const { sent, find, seen, draft } = search;
+  const { sent, searched, hiker, seen, draft } = search;
   const draftSpot = picking ? draft.spot : null;
   const data = useMemo<MapData>(() => ({
     sections: starting ? [] : search.sections,
-    people: starting ? NOBODY : search.people,
-    searched: starting ? [] : SEARCHED,
+    // The hiker's pin stands for whoever is with them.
+    people: starting ? NOBODY : search.people.filter((r) => !hiker || r.name !== ME),
+    searched: starting ? [] : search.stretches,
     seen: starting && !seen ? null : { at: search.lastSeen.at, note: clock(search.lastSeenTime) },
     routes: starting ? [] : routes(search),
     pin: entry ? { at: entry.at, title: clock(entry.time), note: entry.place }
-      : page === "find" && search.find ? { at: search.log.find((e) => e.id === "find")?.at ?? search.lastSeen.at, title: "Find" } : null,
+      : !starting && hiker ? { at: pointAt("main", FOUND.at), title: "Hiker found", note: `${ME}, 1 min ago` } : null,
     draft: draftSpot ? {
       at: [draftSpot.lon, draftSpot.lat],
       move: ([lon, lat]) => search.setDraft((d) => ({ ...d, spot: { lon, lat } })),
     } : null,
     // The search object is new on every render, so list what the map actually shows.
-  }), [starting, sent, find, seen, search.lastSeenTime, entry?.id, page, draftSpot]);
+  }), [starting, sent, searched, hiker, seen, search.lastSeenTime, entry?.id, page, draftSpot]);
 
   const onPick = pickingSeen ? (at: [number, number]) => search.setSeen(seenAt(at))
     : picking && part === "new" && extra !== "details"
@@ -95,12 +92,12 @@ function Desk() {
       : undefined;
   const live = !starting && page !== "log";
   const aside = page === "send" && section ? <Send key={section.id} search={search} section={section} />
-    : page === "search" && section ? <Detail search={search} section={section} />
-      : page === "find" && search.find ? <FindPanel search={search} /> : null;
+    : page === "search" && section ? <Detail search={search} section={section} /> : null;
 
   return (
     <div className={aside ? "desk open" : "desk"}>
       <TopStrip search={search} starting={starting} />
+      {!starting && <FoundBar search={search} />}
       <nav aria-label={starting ? "New search" : "Search"}>
         {!starting && !picking && (
           <div className="tabs">
@@ -126,20 +123,25 @@ function Desk() {
           onSelect={live ? (id) => go(`search/${id}`) : undefined} onHover={setHovered} />
         {!starting && (
           <>
-            <FindBar search={search} />
-            <Undo search={search} />
+            <div className="toasts">
+              <Searched search={search} />
+              <Undo search={search} />
+            </div>
             <section className="strip" aria-label="Trail profile">
               <p className="title-line"><strong>Cathedral Rock Trail</strong><span>Trailhead to saddle, {walk(0, PLACES.upper.to).miles.toFixed(1)} mi</span>
                 <span className="key"><i />Searched</span></p>
-              <Profile height={160} selected={selected} hovered={hovered} list={search.sections} people={search.people}
+              <Profile height={160} selected={selected} hovered={hovered} list={search.sections} people={search.people} searched={search.stretches}
                 seenAt={search.lastSeen.main} onSelect={(id) => go(`search/${id}`)} onHover={setHovered} />
             </section>
           </>
         )}
       </main>
       {aside}
-      {!starting && !search.find && (
-        <button type="button" className="demo" onClick={() => search.findArrives()}>Demo: a find arrives</button>
+      {!starting && (
+        <div className="demo">
+          {!search.searched && !search.hiker && <button type="button" onClick={search.areaSearched}>Demo: area searched</button>}
+          {!search.hiker && <button type="button" onClick={search.hikerFound}>Demo: hiker found</button>}
+        </div>
       )}
     </div>
   );

@@ -10,7 +10,7 @@ export const LAST_SYNC_MINUTES = 1;
 
 export type SectionId = "low" | "middle" | "upper" | "west" | "east" | "off";
 
-export interface Reason { effect: "up" | "down"; text: string }
+export interface Reason { effect: "up" | "down"; text: string; untilSearched?: true }
 
 export interface Section {
   id: SectionId;
@@ -32,7 +32,7 @@ export const SECTIONS: Section[] = [
     reasons: [
       up("They were climbing toward it when last seen"),
       up("Steep rock that is hard to come down in the dark"),
-      up("Nobody has searched it"),
+      { ...up("Nobody has searched it"), untilSearched: true },
       down("Other hikers came down through here before sunset"),
     ],
     searched: "Not searched yet.",
@@ -107,9 +107,13 @@ export interface Person {
   going?: boolean; // sent, not there yet
 }
 
+// The one status a rescuer has, wherever the desk shows it.
+export const statusOf = (r: Person) =>
+  r.lost ? "Out of contact" : !r.on ? "Free" : r.going ? "Heading there" : "Searching";
+
 export const RESCUERS: Person[] = [
   { name: "Rescuer 1", line: "main", at: 636, note: "2 min ago", on: "middle" },
-  { name: "Rescuer 2", line: "templeton_west", at: 470, note: "Last seen here 14 min ago", lost: true, on: "west" },
+  { name: "Rescuer 2", line: "templeton_west", at: 470, note: "14 min ago", lost: true, on: "west" },
   { name: "Rescuer 3", line: "main", at: 452, note: "1 min ago" },
   { name: "Rescuer 4", line: "main", at: 40, note: "3 min ago" },
 ];
@@ -118,18 +122,11 @@ export const RESCUERS: Person[] = [
 export const ME = "Rescuer 3";
 export const JOIN_CODE = "K7M2QD";
 
-// The one find in the example, and what saying it is theirs does to the numbers.
-export const FIND = {
-  note: "A blue water bottle beside the trail. It is dry inside and not dusty.",
-  at: 806, // on the main line
-  place: "At the upper fork, Cathedral Rock Trail",
-  accuracy: 8,
-};
+// Example chance of spotting someone at night, if they are in the area being searched.
+export const SPOT_CHANCE = 0.6;
 
-export const AFTER_FIND: Record<SectionId, number> =
-  { upper: 56, off: 20, middle: 10, west: 6, east: 5, low: 3 };
+// Where the example hiker turns up.
+export const FOUND = { at: 806, accuracy: 8, place: "At the upper fork, Cathedral Rock Trail" }; // on the main line
 
-for (const total of [SECTIONS.map((s) => s.percent), Object.values(AFTER_FIND)]) {
-  const sum = total.reduce((a, b) => a + b, 0);
-  if (sum !== 100) throw new Error(`Chances add to ${sum}%, not 100%`);
-}
+const sum = SECTIONS.reduce((a, s) => a + s.percent, 0);
+if (sum !== 100) throw new Error(`Chances add to ${sum}%, not 100%`);

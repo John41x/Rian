@@ -75,6 +75,9 @@ export function walk(from: number, to: number) {
   };
 }
 
+// Coordinates as they are read out over the radio.
+export const latLon = ([lon, lat]: Position) => [`${lat.toFixed(5)} N`, `${Math.abs(lon).toFixed(5)} W`];
+
 // Five steps of the likelihood scale.
 export const level = (percent: number) =>
   percent < 8 ? 1 : percent < 13 ? 2 : percent < 20 ? 3 : percent < 30 ? 4 : 5;

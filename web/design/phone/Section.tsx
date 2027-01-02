@@ -1,16 +1,16 @@
-// A section from offer to finish: waiting, the offer, walking it, and saying how it went.
+// A section from offer to finish: waiting, the offer, going there and searching it.
 
 import { LAST_SYNC_MINUTES, ME, RESCUERS, SECTIONS } from "../examples";
 import { LENGTH, PLACES, walk } from "../geo";
 import { Profile } from "../Profile";
 import { go } from "../route";
 import { TrailMap, type Look } from "../TrailMap";
-import { Back, Choices, Primary, Screen } from "./parts";
+import { Back, Primary, Screen } from "./parts";
 
 const ahead = () => walk(RESCUERS.find((r) => r.name === ME)!.at, LENGTH);
 const distance = () => `${ahead().miles.toFixed(1)} mi, ${ahead().climb} ft of climb`;
 
-const FoundButton = () => <Primary onClick={() => go("found")}>I found something</Primary>;
+const FoundButton = () => <button type="button" className="plain" onClick={() => go("found")}>I found them</button>;
 
 interface Conditions { look: Look; signal: boolean }
 
@@ -33,7 +33,7 @@ export function Offer({ onDecline }: { onDecline: () => void }) {
   return (
     <Screen back="wait" title="New section" actions={
       <>
-        <Primary onClick={() => go("go")}>Start</Primary>
+        <Primary onClick={() => go("go")}>I'm heading there</Primary>
         <button type="button" className="plain" onClick={() => { onDecline(); go("wait"); }}>I can't go</button>
       </>
     }>
@@ -45,15 +45,15 @@ export function Offer({ onDecline }: { onDecline: () => void }) {
   );
 }
 
-export function Trail({ look, signal }: Conditions) {
+export function Trail({ arrived, look, signal, onSearched }: Conditions & { arrived: boolean; onSearched: () => void }) {
   return (
     <>
       <div className="trail-head">
         <div>
-          <h1>Go up to the saddle</h1>
+          <h1>{arrived ? "Search" : "Go"} up to the saddle</h1>
           <p>{distance()}</p>
         </div>
-        <Back to="new" />
+        <Back to={arrived ? "go" : "new"} />
       </div>
       <div className="trail-map"><TrailMap key={look} look={look} phone /></div>
       <section aria-label="Your stretch of trail">
@@ -64,29 +64,20 @@ export function Trail({ look, signal }: Conditions) {
           {signal ? <><strong className="on">Connected.</strong> Your track is shared.</>
             : <><strong>No signal.</strong> Your track is being saved.<span>Last sync {LAST_SYNC_MINUTES} min ago</span></>}
         </p>
-        <FoundButton />
-        <button type="button" className="plain" onClick={() => go("done")}>Done with this section</button>
+        {arrived
+          ? <Primary key="searched" onClick={() => { onSearched(); go("done"); }}>Area searched</Primary>
+          : <Primary key="here" onClick={() => go("go/arrived")}>I'm here</Primary>}
+        <div className="apart"><FoundButton /></div>
       </footer>
     </>
   );
 }
 
-export function Done() {
+export function Thanks({ look, signal, onUndo }: Conditions & { onUndo: (() => void) | null }) {
   return (
-    <Screen back="go" title="How well could you see?">
-      <Choices onChoose={() => go("done/thanks")} list={[
-        ["clearly", "Clearly", "I could see well to both sides"],
-        ["partly", "Partly", "Dark, rock or brush hid some of it"],
-        ["barely", "Barely", "I mostly saw the path itself"],
-      ]} />
-    </Screen>
-  );
-}
-
-export function Thanks({ look, signal }: Conditions) {
-  return (
-    <Screen back="done" title="Thank you. Wait for the next section" actions={<FoundButton />}>
-      <p className="lead">{signal ? "The leader has your search." : "Saved. Will send when you have signal."}</p>
+    <Screen title="Thank you. Wait for the next section" actions={<FoundButton />}>
+      <p className="lead">{signal ? "The leader knows the area is searched." : "Saved. Will send when there's signal."}</p>
+      {onUndo && <button type="button" className="plain undo" onClick={onUndo}>Undo</button>}
       <p className="lead">Stay on the trail and keep your light on.</p>
       <NearMe look={look} />
     </Screen>

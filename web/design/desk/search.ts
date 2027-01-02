@@ -5,10 +5,10 @@ import { format, clock } from "../../src/format";
 import type { Draft } from "../../src/LogIncident";
 import { emptyDraft } from "../../src/LogIncident";
 import {
-  AFTER_FIND, FIND, LAST_SEEN, NOW, RESCUERS, SECTIONS,
+  FOUND, LAST_SEEN, ME, NOW, RESCUERS, SEARCHED, SECTIONS, SPOT_CHANCE, statusOf,
   type Person, type Section, type SectionId,
 } from "../examples";
-import { apart, geo, PLACES, pointAt, slice } from "../geo";
+import { apart, geo, LENGTH, PLACES, pointAt, slice } from "../geo";
 
 export interface Seen {
   at: [number, number];
@@ -26,11 +26,23 @@ export interface Entry {
   at: [number, number];
 }
 
-export type Answer = "yes" | "unsure" | "no";
-export interface Sent { section: SectionId; name: string; entry: string }
+export interface Sent { section: SectionId; name: string; entry: string; done?: boolean }
 
 export const LEADER = "Search leader";
 export const CODE_SHOWN = "K7M 2QD";
+export const TOP = SECTIONS.find((s) => s.id === "upper")!;
+
+// Bayes' rule after a search that found no one. p is the chance they are in the area
+// searched, d the chance of spotting them if so: that area becomes p(1-d)/(1-pd) and
+// every other one q/(1-pd). Whole percentages totalling 100, by largest remainder.
+export function afterSearch(areas: { id: SectionId; percent: number }[], id: SectionId, d: number) {
+  const p = areas.find((a) => a.id === id)!.percent / 100;
+  const exact = areas.map((a) => ({ id: a.id, value: (a.percent * (a.id === id ? 1 - d : 1)) / (1 - p * d) }));
+  const spare = 100 - exact.reduce((sum, a) => sum + Math.floor(a.value), 0);
+  const raised = [...exact].sort((a, b) => (b.value % 1) - (a.value % 1)).slice(0, spare);
+  return Object.fromEntries(exact.map((a) =>
+    [a.id, Math.floor(a.value) + (raised.includes(a) ? 1 : 0)])) as Record<SectionId, number>;
+}
 
 // The middle of a section, or the top of the trail for ground off it.
 export function sectionSpot(id: SectionId): [number, number] {
@@ -42,7 +54,7 @@ export function sectionSpot(id: SectionId): [number, number] {
 const time = (hoursMinutes: string) => `2027-01-02T${hoursMinutes}:00Z`;
 const HISTORY: Entry[] = [
   { id: "h6", time: time("02:52"), who: LEADER, what: "Rescuer 1 sent", place: "Templeton junction to the upper fork", at: sectionSpot("middle") },
-  { id: "h5", time: time("02:50"), who: "Rescuer 3", what: "Section finished, seen partly", place: "Trailhead to Templeton junction", at: sectionSpot("low") },
+  { id: "h5", time: time("02:50"), who: "Rescuer 3", what: "Area searched", place: "Trailhead to Templeton junction", at: sectionSpot("low") },
   { id: "h4", time: time("02:30"), who: LEADER, what: "Rescuer 2 sent", place: "Templeton Trail, west of the junction", at: sectionSpot("west") },
   { id: "h3", time: time("02:05"), who: LEADER, what: "Rescuer 3 sent", place: "Trailhead to Templeton junction", at: sectionSpot("low") },
   { id: "h2", time: time("01:40"), who: "A hiker at the parking area", what: "Incident: passed someone still climbing around 5 PM", place: "Near the upper fork", at: pointAt("main", 770) },
@@ -56,26 +68,27 @@ export function useSearch() {
   const [lastSeenTime, setTime] = useState(LAST_SEEN.time);
   const [sent, setSent] = useState<Sent[]>([]);
   const [logged, setLogged] = useState<Entry[]>([]);
-  const [find, setFind] = useState<{ by: string; answer: Answer | null } | null>(null);
+  const [searched, setSearched] = useState(false);
+  const [hiker, setHiker] = useState<"found" | "ended" | null>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
 
-  const yes = find?.answer === "yes";
-  const sections: Section[] = SECTIONS.map((s) => (!yes ? s : {
+  const odds = searched ? afterSearch(SECTIONS, TOP.id, SPOT_CHANCE) : null;
+  const sections: Section[] = SECTIONS.map((s) => (!odds ? s : {
     ...s,
-    percent: AFTER_FIND[s.id],
-    ...(s.id === "upper" && {
-      reason: "Something of theirs was found here",
-      reasons: [{ effect: "up" as const, text: `${find.by} found something of theirs here` }, ...s.reasons],
+    percent: odds[s.id],
+    ...(s.id === TOP.id && {
+      reason: "Searched 1 min ago",
+      reasons: [{ effect: "down" as const, text: `${ME} searched it 1 min ago` },
+        ...s.reasons.filter((r) => !r.untilSearched)],
+      searched: `1 min ago by ${ME}, in the dark.`,
     }),
   }));
 
   const people: Person[] = RESCUERS.map((r) => {
-    const job = sent.find((s) => s.name === r.name);
-    let next: Person = job ? { ...r, on: job.section, going: true } : r;
-    if (find && r.name === find.by) {
-      next = { ...next, line: "main", at: FIND.at, note: "1 min ago", on: "upper", going: false };
-    }
-    return next;
+    const here = searched && r.name === ME ? { ...r, at: LENGTH } : r;
+    if (hiker && r.name === ME) return { ...r, at: FOUND.at, on: TOP.id };
+    const job = sent.find((s) => s.name === r.name && !s.done);
+    return job ? { ...here, on: job.section, going: true } : here;
   });
 
   const lastSeen: Seen = seen ?? {
@@ -94,7 +107,9 @@ export function useSearch() {
 
   return {
     person, setPerson, seen, setSeen, lastSeen, when, setWhen, lastSeenTime, setTime,
-    sections, people, log, record, sent, find, draft, setDraft,
+    sections, people, log, record, sent, draft, setDraft, searched, hiker,
+    stretches: searched ? [...SEARCHED, { ...PLACES.upper, line: "main" as const }] : SEARCHED,
+    endSearch: () => setHiker("ended"),
     send(section: SectionId, name: string) {
       const found = SECTIONS.find((s) => s.id === section)!;
       const entry = record({ who: LEADER, what: `${name} sent`, place: found.name, at: sectionSpot(section) });
@@ -104,19 +119,12 @@ export function useSearch() {
       setSent((all) => all.filter((s) => s !== one));
       setLogged((all) => all.filter((e) => e.id !== one.entry));
     },
-    findArrives() {
-      if (find) return;
-      const by = sent.find((s) => s.section === "upper")?.name ?? "Rescuer 3";
-      setFind({ by, answer: null });
-      record({ id: "find", who: by, what: "Found something", place: FIND.place, at: pointAt("main", FIND.at) });
+    areaSearched() {
+      setSearched(true);
+      setSent((all) => all.map((s) => (s.name === ME || s.section === TOP.id ? { ...s, done: true } : s)));
+      record({ who: ME, what: "Area searched", place: TOP.name, at: sectionSpot(TOP.id) });
     },
-    answer(value: Answer) {
-      if (!find) return;
-      setFind({ ...find, answer: value });
-      const said = { yes: "Yes", unsure: "Not sure", no: "No" }[value];
-      setLogged((all) => all.filter((e) => e.id !== "answer"));
-      record({ id: "answer", who: LEADER, what: `Does the find belong to them? ${said}`, place: FIND.place, at: pointAt("main", FIND.at) });
-    },
+    hikerFound: () => setHiker("found"),
   };
 }
 
@@ -130,8 +138,8 @@ export function candidates(search: Search, id: SectionId) {
     const near = line === r.line ? Math.max(target.from, Math.min(target.to, r.at)) : 0;
     const miles = apart(r, { line, at: near }) / 1609.34;
     const name = search.sections.find((s) => s.id === r.on)?.short.toLowerCase();
-    const blocked = r.lost ? "Out of contact for 14 min. A new section would not reach them."
-      : r.on ? `${r.going ? "On the way to" : "Searching"} ${name}` : "";
+    const blocked = r.lost ? `${statusOf(r)}, last reported ${r.note}. A new section would not reach them.`
+      : r.on ? `${statusOf(r)}, ${name}` : "";
     return { ...r, miles, blocked };
   });
   return rows.sort((a, b) => Number(!!a.blocked) - Number(!!b.blocked) || a.miles - b.miles);
@@ -140,9 +148,9 @@ export function candidates(search: Search, id: SectionId) {
 export function whoIsOn(search: Search, id: SectionId) {
   const here = search.people.filter((r) => r.on === id);
   if (here.length) {
-    return here.map((r) => `${r.name}${r.lost ? ", out of contact" : r.going ? " on the way" : " searching"}`).join(", ");
+    return here.map((r) => `${r.name}: ${statusOf(r)}`).join(", ");
   }
-  return id === "low" ? "Searched by Rescuer 3" : "No one yet";
+  return id === "low" || (id === TOP.id && search.searched) ? `Searched by ${ME}` : "No one yet";
 }
 
 // The route someone just sent has left to walk, along the main trail.

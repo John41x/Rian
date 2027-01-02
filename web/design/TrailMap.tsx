@@ -5,7 +5,7 @@ import type { Feature, Position } from "geojson";
 import type { GeoJSONSource, Map as MapLibre } from "maplibre-gl";
 import * as maplibregl from "maplibre-gl";
 import { addOverlays, baseStyle } from "../src/map-style";
-import { ME, RESCUERS, type Person, type Section, type SectionId } from "./examples";
+import { ME, RESCUERS, statusOf, type Person, type Section, type SectionId } from "./examples";
 import { FEET_PER_METRE, geo, LENGTH, level, MAIN_WAY, PLACES, pointAt, slice } from "./geo";
 import { nightPaint } from "./night";
 
@@ -154,7 +154,7 @@ function draw(map: MapLibre, data: MapData, handlers: () => Handlers) {
   for (const r of data.people) {
     const west = r.line === "templeton_west";
     markers.push(marker(map, pointAt(r.line, r.at), `person${r.lost ? " lost" : ""}`,
-      west ? "top" : "right", [r.name, r.going ? "On the way" : r.note], west ? [0, -7] : [7, 0]).made);
+      west ? "top" : "right", [r.name, r.lost ? `${statusOf(r)}, ${r.note}` : statusOf(r)], west ? [0, -7] : [7, 0]).made);
   }
   if (data.seen) {
     markers.push(marker(map, data.seen.at, "seen-here", "left", ["Last seen", data.seen.note], [-10, 0]).made);
@@ -190,9 +190,8 @@ function addPhoneRoute(map: MapLibre, waiting = false) {
     if (r.name === ME) marker(map, pointAt(r.line, r.at), "you", "center", null);
     else {
       // Ages are as of the last sync, so none can be newer than it.
-      const age = r.note.replace("Last seen here ", "");
       marker(map, pointAt(r.line, r.at), `person mate${r.lost ? " lost" : ""}`,
-        r.line === "main" ? "left" : "top", [`${r.name}, ${age}`],
+        r.line === "main" ? "left" : "top", [`${r.name}, ${r.note}`],
         r.line === "main" ? [-7, 0] : [0, -7]);
     }
   }

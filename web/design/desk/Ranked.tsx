@@ -1,9 +1,9 @@
 // "Search next": the ranked sections, and the detail of one.
 
 import { level, PLACES, walk } from "../geo";
-import type { Section, SectionId } from "../examples";
+import { statusOf, type Section, type SectionId } from "../examples";
 import { go } from "../route";
-import { whoIsOn, type Search } from "./search";
+import { TOP, whoIsOn, type Search } from "./search";
 
 const Swatch = ({ percent }: { percent: number }) =>
   <i className="swatch" style={{ background: `var(--like-${level(percent)})` }} aria-hidden="true" />;
@@ -12,7 +12,7 @@ const Swatch = ({ percent }: { percent: number }) =>
 function SendButton({ search, section }: { search: Search; section: Section }) {
   const there = search.people.find((r) => r.on === section.id);
   if (there) {
-    return <p className="on-way">{there.name} {there.going ? "on the way" : "is there"}</p>;
+    return <p className="on-way">{there.name}: {statusOf(there)}</p>;
   }
   return <button type="button" className="send" onClick={() => go(`send/${section.id}`)}>Send someone</button>;
 }
@@ -42,7 +42,7 @@ export function Ranked({ search, selected, hovered, onHover }: Props) {
                   <span className="why">{s.reason}</span>
                   {/* On the first row the button's place already says who went. */}
                   {!(i === 0 && search.people.some((r) => r.on === s.id)) && (
-                    <span className={who.includes("out of contact") ? "who lost" : "who"}>{who}</span>
+                    <span className={who.includes("Out of contact") ? "who lost" : "who"}>{who}</span>
                   )}
                 </span>
               </button>
@@ -73,6 +73,9 @@ export function Detail({ search, section }: { search: Search; section: Section }
         {place ? `Chance they are on this ${miles.toFixed(1)} mi stretch` : "Chance they are away from any trail"}
         {size ? `, with ${size.climb} ft of climb` : ""}
       </p>
+      {search.searched && section.id === TOP.id && (
+        <p className="still">Searched in the dark, so it still has {section.percent}%.</p>
+      )}
       <SendButton search={search} section={section} />
       <h3>Why this number</h3>
       <ul className="reasons">
