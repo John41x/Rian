@@ -1,0 +1,127 @@
+"""Caching, failures and the web endpoints. No network: the sources are stand-ins."""
+
+import json
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from src.sources import ingest as ingest_module
+from src.sources import server, weather
+from src.sources.base import SourceResult, get, new_client
+from src.sources.trails import CASTLE_ROCK
+
+OLD = "2020-01-01T00:00:00+00:00"
+
+
+def fake_source(key, calls, data=None, fail=False):
+    async def fetch(client, trail):
+        calls.append(key)
+        if fail:
+            raise httpx.ConnectError("no route")
+        return SourceResult(key, key.title(), "ok", "fine", data)
+
+    return SimpleNamespace(KEY=key, LABEL=key.title(), ATTRIBUTION="test", fetch=fetch)
+
+
+async def run(tmp_path):
+    return {r.key: r async for r in ingest_module.ingest(CASTLE_ROCK, tmp_path)}
+
+
+def use(monkeypatch, *sources, max_age=3600):
+    monkeypatch.setattr(ingest_module, "SOURCES", tuple((s, max_age) for s in sources))
+
+
+async def test_fresh_cache_is_reused_with_its_time(tmp_path, monkeypatch):
+    calls = []
+    use(monkeypatch, fake_source("weather", calls))
+    first = (await run(tmp_path))["weather"]
+    second = (await run(tmp_path))["weather"]
+    assert calls == ["weather"]
+    assert second.fetched_at == first.fetched_at
+
+
+async def test_old_cache_is_returned_as_stale_when_refresh_fails(tmp_path, monkeypatch):
+    good = SourceResult("weather", "Weather", "ok", "fine", {"n": 1}, fetched_at=OLD)
+    ingest_module._write_cache(tmp_path, good)
+    use(monkeypatch, fake_source("weather", [], fail=True))
+    result = (await run(tmp_path))["weather"]
+    assert (result.status, result.stale, result.data, result.fetched_at) == ("ok", True, {"n": 1}, OLD)
+    assert result.error == "Couldn't reach the service"
+    # The cached copy itself is left as it was.
+    assert json.loads((tmp_path / "weather.json").read_text())["stale"] is False
+
+
+async def test_one_failure_does_not_stop_the_others(tmp_path, monkeypatch):
+    use(monkeypatch, fake_source("weather", [], fail=True), fake_source("water", []))
+    results = await run(tmp_path)
+    assert results["water"].status == "ok"
+    assert (results["weather"].status, results["weather"].data) == ("failed", None)
+    assert not (tmp_path / "weather.json").exists()
+
+
+async def test_a_real_source_pointed_at_a_bad_host_fails_cleanly(tmp_path, monkeypatch):
+    def unreachable(request):
+        raise httpx.ConnectError("name not found", request=request)
+
+    monkeypatch.setattr(weather, "API", "https://bad-host.invalid")
+    monkeypatch.setattr(ingest_module, "new_client",
+                        lambda: new_client(transport=httpx.MockTransport(unreachable)))
+    use(monkeypatch, weather)
+    result = (await run(tmp_path))["weather"]
+    assert (result.status, result.summary) == ("failed", "Weather didn't load")
+    assert result.error == "Couldn't reach the service"
+
+
+async def test_error_status_is_explained(tmp_path):
+    transport = httpx.MockTransport(lambda request: httpx.Response(503))
+    async with new_client(transport=transport) as client:
+        with pytest.raises(httpx.HTTPStatusError) as caught:
+            await get(client, "https://example.org")
+    assert ingest_module._explain(caught.value) == "The service answered with an error (503)"
+
+
+def _trail_data():
+    line = {"type": "Feature", "properties": {"name": "A", "walkway": False}, "geometry": {
+        "type": "LineString", "coordinates": [[-111.77, 34.795], [-111.76, 34.795]]}}
+    return {"type": "FeatureCollection", "features": [line]}
+
+
+@pytest.mark.parametrize("forest_fails, official", [(False, True), (True, None)])
+async def test_combined_trails_follow_both_sources(tmp_path, monkeypatch, forest_fails, official):
+    forest = _trail_data()
+    forest["features"][0]["properties"] = {"number": "7"}
+    use(monkeypatch, fake_source("osm", [], _trail_data()),
+        fake_source("forest_service", [], forest, fail=forest_fails))
+    results = await run(tmp_path)
+    assert list(results)[-1] == "trails"
+    assert results["trails"].data["features"][0]["properties"]["official"] is official
+    assert (tmp_path / "trails.json").exists()
+
+
+async def test_no_trail_map_without_openstreetmap(tmp_path, monkeypatch):
+    use(monkeypatch, fake_source("osm", [], fail=True),
+        fake_source("forest_service", [], {"features": []}))
+    trails = (await run(tmp_path))["trails"]
+    assert (trails.status, trails.data) == ("failed", None)
+
+
+def test_load_streams_each_source_then_done(tmp_path, monkeypatch):
+    use(monkeypatch, fake_source("weather", []), fake_source("water", [], fail=True))
+    monkeypatch.setattr(ingest_module, "cache_folder", lambda trail: tmp_path)
+    response = TestClient(server.app).get("/api/trails/castle-rock/load")
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = [block.split("\n") for block in response.text.strip().split("\n\n")]
+    assert [e[0] for e in events] == ["event: source", "event: source", "event: done"]
+    sent = {json.loads(e[1][6:])["key"]: json.loads(e[1][6:])["status"] for e in events[:2]}
+    assert sent == {"weather": "ok", "water": "failed"}
+
+
+def test_unknown_trail_is_404_and_list_and_page_work():
+    client = TestClient(server.app)
+    assert client.get("/api/trails/nowhere/load").status_code == 404
+    [trail] = client.get("/api/trails").json()
+    assert (trail["slug"], trail["name"]) == ("castle-rock", "Castle Rock")
+    assert client.get("/").status_code == 200
+    assert client.get("/static/app.js").status_code == 200

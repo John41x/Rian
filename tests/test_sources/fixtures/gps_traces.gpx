@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.0" xmlns="http://www.topografix.com/GPX/1/0">
+  <trk><trkseg>
+    <trkpt lat="34.79500" lon="-111.77000"><time>2024-04-28T12:00:00Z</time></trkpt>
+    <trkpt lat="34.79510" lon="-111.77000"><time>2024-04-28T12:00:10Z</time></trkpt>
+    <trkpt lat="34.79520" lon="-111.77000"><time>2024-04-28T12:00:20Z</time></trkpt>
+    <trkpt lat="34.79700" lon="-111.77000"><time>2024-04-28T12:00:30Z</time></trkpt>
+    <trkpt lat="34.79710" lon="-111.77000"><time>2024-04-28T12:00:40Z</time></trkpt>
+    <trkpt lat="34.79720" lon="-111.77000"><time>2024-04-28T12:05:00Z</time></trkpt>
+    <trkpt lat="34.79730" lon="-111.77000"><time>2024-04-28T12:05:10Z</time></trkpt>
+  </trkseg></trk>
+  <trk><trkseg>
+    <trkpt lat="34.80000" lon="-111.76000"></trkpt>
+    <trkpt lat="34.79000" lon="-111.77000"></trkpt>
+  </trkseg></trk>
+</gpx>

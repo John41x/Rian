@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[-111.80,34.79],[-111.79,34.79],[-111.79,34.80],[-111.80,34.79]]]},"properties":{"poly_IncidentName":"Fixture Fire","poly_GISAcres":1234.5}}]}
