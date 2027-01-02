@@ -79,6 +79,9 @@ function daylightText({ sunrise, sunset, civil_dusk: dusk }:
 }
 
 // Weather can be hours old, so only an hour that covers this moment counts as current.
+export const alertText = (alert: { event: string; ends?: string }) => alert.event + (alert.ends
+  ? ` until ${format(alert.ends, { weekday: "long", hour: "numeric", minute: "2-digit" })}` : "");
+
 function Weather({ weather }: { weather: Results["weather"] }) {
   if (!weather?.data) return <Missing result={weather} what="Weather" />;
   const now = new Date();
@@ -88,18 +91,15 @@ function Weather({ weather }: { weather: Results["weather"] }) {
   return (
     <>
       {alerts.map((alert, i) => (
-        <p key={i} className="alert">
-          {alert.event}
-          {alert.ends && ` until ${format(alert.ends, { weekday: "long", hour: "numeric", minute: "2-digit" })}`}
-        </p>
+        <p key={i} className="alert">{alertText(alert)}</p>
       ))}
       <Fact text={text} result={weather} source="National Weather Service" />
     </>
   );
 }
 
-function Fires({ fires }: { fires: Results["fires"] }) {
-  if (!fires?.data) return <Missing result={fires} what="Wildfire check" />;
+export function Fires({ fires, quiet = false }: { fires: Results["fires"]; quiet?: boolean }) {
+  if (!fires?.data) return quiet ? <p className="small">Wildfire check didn't load.</p> : <Missing result={fires} what="Wildfire check" />;
   return fires.data.features.map(({ properties: { name, acres } }, i) => {
     const size = acres == null ? "" : `, ${Math.round(acres).toLocaleString("en-US")} acres`;
     return (
@@ -113,14 +113,19 @@ function Fires({ fires }: { fires: Results["fires"] }) {
 
 const flow = (cfs: number) => (cfs >= 10 ? Math.round(cfs) : cfs);
 
-function RightNow({ results }: { results: Results }) {
-  const { weather, daylight, water, fires } = results;
-  // An open page must not keep showing an old hour or an ended alert as current.
-  const [, tick] = useState(0);
+// An open page must not keep showing an old hour or an ended alert as current.
+export function useEachMinute() {
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const timer = setInterval(() => tick((n) => n + 1), 60000);
+    const timer = setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(timer);
   }, []);
+  return now;
+}
+
+function RightNow({ results }: { results: Results }) {
+  const { weather, daylight, water, fires } = results;
+  useEachMinute();
 
   return (
     <section>

@@ -7,6 +7,7 @@ import { ago, clock, dayAndTime, format } from "./format";
 import { duration, miles, percent, perHour, ranked, size,
   type AreaProps, type Areas, type Current, type Search } from "./search";
 import type { User } from "./store";
+import { useEachMinute } from "./TrailPanel";
 
 const TOP = 10;
 const ACCURACY = "https://github.com/John41x/Rian/blob/main/docs/ACCURACY.md";
@@ -44,16 +45,6 @@ export function SearchEntry({ user, current, onOpen, onStart, onSignIn }: {
   return <section aria-label="Search" className="entry-point">{body}</section>;
 }
 
-// Redraws each minute, so that "3 h 5 min ago" stays true.
-function useNow() {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
-
 function light(daylight: Results["daylight"], now: number) {
   if (!daylight?.data) return null;
   const { sunrise, sunset, civil_dusk: dusk } = daylight.data;
@@ -79,7 +70,7 @@ export function TopStrip({ search, daylight, leads, onEnd, onClose }: {
   onEnd: () => Promise<void>;
   onClose: () => void;
 }) {
-  const now = useNow();
+  const now = useEachMinute();
   const [asking, setAsking] = useState(false);
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);

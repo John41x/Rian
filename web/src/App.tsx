@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { trailList, useSections, useTrailLoad, type Trail } from "./api";
 import { Header } from "./common";
+import { Conditions } from "./Conditions";
 import { IncidentDetail, Incidents } from "./Incidents";
 import { emptyDraft, IncidentForm, PlaceStep, typed, type Draft } from "./LogIncident";
 import type { MapController, Shown } from "./map";
@@ -369,6 +370,7 @@ export function App() {
         </div>
         {/* Kept while hidden, so "Show all" stays as it was left. */}
         <div hidden={tab !== "next"}>
+          <Conditions weather={results.weather} daylight={results.daylight} fires={results.fires} />
           <SearchList current={current} levels={levels} selected={area} onSelect={setArea} />
         </div>
         <div hidden={tab !== "log"} className="pad log">{tab === "log" && log}</div>

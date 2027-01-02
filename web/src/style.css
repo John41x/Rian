@@ -292,6 +292,8 @@ body[data-screen="search"]:has(#why) #map { right: 320px; }
 .tabs button { min-height: 48px; font-size: 17px; font-weight: 600; color: var(--muted); border-bottom: 3px solid transparent; }
 .tabs button[aria-current] { color: var(--ink); border-bottom-color: var(--ink); }
 .pad { padding: 12px 16px; }
+section.conditions { margin: 0; border-top: 0; border-bottom: 1px solid var(--line); }
+.conditions .alert { margin-bottom: 4px; }
 .list-top h2 { margin-bottom: 4px; }
 .outside { display: flex; justify-content: space-between; margin-top: 12px; font-weight: 600; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

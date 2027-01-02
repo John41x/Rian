@@ -54,7 +54,7 @@ interface SourceData {
   fires: { features: Feature<Geometry | null, { name?: string; acres?: number | null }>[] };
   weather: {
     alerts: { event: string; ends?: string }[];
-    hours: { time: string; end: string; temp_f: number; forecast: string }[];
+    hours: { time: string; end: string; temp_f: number; forecast: string; rain_percent: number | null }[];
   };
   daylight: { sunrise: string; sunset: string; civil_dusk: string };
   water: { name: string; cfs: number; time: string };
@@ -86,6 +86,8 @@ async function fetchTrails(): Promise<Trail[] | null> {
 }
 
 export const trailList = fetchTrails();
+
+const CONDITIONS_MS = 5 * 60 * 1000;
 
 export function useTrailLoad(trail: Trail | null) {
   const [results, setResults] = useState<Results>({});
@@ -121,6 +123,23 @@ export function useTrailLoad(trail: Trail | null) {
     };
     return () => stream.close();
   }, [trail]);
+
+  // A search can last all night, so what changes by the hour is asked for again.
+  useEffect(() => {
+    if (!trail || !done) return;
+    let gone = false;
+    const timer = setInterval(() => {
+      fetch(`${API}/api/trails/${encodeURIComponent(trail.slug)}/conditions`)
+        .then((response) => (response.ok ? response.json() : {}))
+        // On failure the last answer stays, with its age.
+        .then((latest: Results) => !gone && setResults((held) => ({ ...held, ...latest })))
+        .catch(() => {});
+    }, CONDITIONS_MS);
+    return () => {
+      gone = true;
+      clearInterval(timer);
+    };
+  }, [trail, done]);
 
   return { results, panelUp: done || isReady(results), lost };
 }
