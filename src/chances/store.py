@@ -21,6 +21,7 @@ from src.auth.users import User
 from src.chances.areas import ON_TRAIL_M, build_areas, distance_facts, grid_for
 from src.chances.model import Grid, chances, reach
 from src.incidents.log import CLOCK_SLACK
+from src.rescuers import tasks
 from src.sources.match import to_metres
 
 # The reach cap grows with time, so a search's numbers are worked out again when this old.
@@ -56,6 +57,17 @@ class NewSearch(BaseModel):
         return seen_at
 
 
+class Found(BaseModel):
+    """The first report that they were found."""
+
+    rescuer_id: UUID
+    name: str
+    at: datetime
+    lat: float | None  # null when the phone had no position
+    lon: float | None
+    accuracy_m: float | None
+
+
 class Search(BaseModel):
     id: UUID
     trail: str
@@ -68,11 +80,13 @@ class Search(BaseModel):
     started_by: str
     started_at: datetime
     ended_at: datetime | None
+    join_code: str | None  # only leaders are shown it
+    found: Found | None = None
 
 
 SELECT = (
     "SELECT s.id, s.trail, s.description, s.seen_at, ST_Y(s.seen_location) AS lat, "
-    "ST_X(s.seen_location) AS lon, s.seen_on_trail, s.started_at, s.ended_at, "
+    "ST_X(s.seen_location) AS lon, s.seen_on_trail, s.started_at, s.ended_at, s.join_code, "
     "COALESCE(NULLIF(u.full_name, ''), u.email) AS started_by, "
     "CASE WHEN s.seen_on_trail THEN (SELECT a.name FROM search_areas a "
     "WHERE a.search_id = s.id AND a.kind = 'trail' "
@@ -83,7 +97,7 @@ SELECT = (
 
 async def _one(session: AsyncSession, where: str, values: dict) -> Search | None:
     row = (await session.execute(text(SELECT + where), values)).mappings().first()
-    return Search(**row) if row else None
+    return Search(**row, found=await tasks.found(session, row["id"])) if row else None
 
 
 async def get_search(session: AsyncSession, search_id: UUID) -> Search | None:

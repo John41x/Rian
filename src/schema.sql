@@ -103,3 +103,37 @@ CREATE TABLE IF NOT EXISTS track_points (
     received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (rescuer_id, recorded_at)
 );
+
+-- Someone sent to an area. It is open until it is searched, declined or cancelled.
+CREATE TABLE IF NOT EXISTS assignments (
+    id UUID PRIMARY KEY,  -- made by the website, so that sending again can't send twice
+    search_id UUID NOT NULL REFERENCES searches (id) ON DELETE CASCADE,
+    rescuer_id UUID NOT NULL REFERENCES rescuers (id) ON DELETE CASCADE,
+    area_id UUID NOT NULL,
+    sent_by UUID NOT NULL REFERENCES users (id),
+    sent_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    heading_at TIMESTAMPTZ,  -- these three are the rescuer's own times, from their reports
+    arrived_at TIMESTAMPTZ,
+    searched_at TIMESTAMPTZ,
+    declined_at TIMESTAMPTZ,
+    cancelled_at TIMESTAMPTZ,
+    FOREIGN KEY (search_id, area_id) REFERENCES search_areas (search_id, id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_assignment ON assignments (rescuer_id)
+    WHERE searched_at IS NULL AND declined_at IS NULL AND cancelled_at IS NULL;
+CREATE INDEX IF NOT EXISTS assignments_by_rescuer ON assignments (rescuer_id);
+
+-- What a rescuer said, as their phone sent it.
+CREATE TABLE IF NOT EXISTS reports (
+    id UUID PRIMARY KEY,  -- made by the phone
+    rescuer_id UUID NOT NULL REFERENCES rescuers (id) ON DELETE CASCADE,
+    kind VARCHAR(8) NOT NULL CHECK (kind IN ('heading', 'arrived', 'searched', 'cant_go', 'found')),
+    at TIMESTAMPTZ NOT NULL,
+    assignment_id UUID,  -- as sent; it only counts when it is one of theirs
+    location geometry(Point, 4326),
+    accuracy_m DOUBLE PRECISION,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS reports_by_rescuer ON reports (rescuer_id, assignment_id);

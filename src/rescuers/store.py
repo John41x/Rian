@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from datetime import datetime, timedelta, timezone
+from itertools import groupby
 from typing import Any
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field, ValidationError, field_validator
+from shapely.geometry import LineString
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.incidents.log import CLOCK_SLACK
+from src.rescuers.walked import Fix, metres, walked
 
 # A phone records while it waits for signal, so it may be a little ahead of the service.
 FUTURE_SLACK = timedelta(minutes=5)
@@ -42,6 +44,12 @@ class Joining(BaseModel):
         return name
 
 
+def real_time(cls, at: datetime) -> datetime:
+    if not EARLIEST <= at <= datetime.now(timezone.utc) + FUTURE_SLACK:
+        raise ValueError("That time can't be right")
+    return at
+
+
 class Point(BaseModel):
     recorded_at: AwareDatetime  # the GPS's own time
     lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
@@ -51,12 +59,7 @@ class Point(BaseModel):
     speed_ms: float | None = Field(None, ge=0, le=350, allow_inf_nan=False)
     bearing: float | None = Field(None, ge=0, le=360, allow_inf_nan=False)
 
-    @field_validator("recorded_at")
-    @classmethod
-    def _real_time(cls, at: datetime) -> datetime:
-        if not EARLIEST <= at <= datetime.now(timezone.utc) + FUTURE_SLACK:
-            raise ValueError("That time can't be right")
-        return at
+    _real = field_validator("recorded_at")(real_time)
 
 
 class Rescuer(BaseModel):
@@ -132,10 +135,14 @@ async def add_points(session: AsyncSession, rescuer: Rescuer, points: list[Any])
 
 async def leave(session: AsyncSession, rescuer_id: UUID, at: datetime | None) -> None:
     """When they left, which the phone may only be able to say later. Saying it twice
-    changes nothing."""
+    changes nothing. Whatever they were sent to do is no longer theirs."""
     await session.execute(text(
         "UPDATE rescuers SET left_at = COALESCE(left_at, LEAST(CAST(:at AS timestamptz), now())), "
         "last_heard_at = now() WHERE id = :id"), {"id": rescuer_id, "at": at})
+    await session.execute(text(
+        "UPDATE assignments SET cancelled_at = now() WHERE rescuer_id = :id "
+        "AND searched_at IS NULL AND declined_at IS NULL AND cancelled_at IS NULL"),
+        {"id": rescuer_id})
     await session.commit()
 
 
@@ -145,35 +152,61 @@ async def search_exists(session: AsyncSession, search_id: UUID) -> bool:
 
 
 async def list_rescuers(session: AsyncSession, search_id: UUID) -> list[dict[str, Any]]:
-    """Everyone who joined, with their newest position."""
+    """Everyone who joined, with their newest position and what they have been sent to do."""
     rows = await session.execute(text(
         "SELECT r.id, r.name, r.joined_at, r.left_at, r.last_heard_at, p.recorded_at, "
-        "p.accuracy_m, ST_Y(p.location) AS lat, ST_X(p.location) AS lon FROM rescuers r "
+        "p.accuracy_m, ST_Y(p.location) AS lat, ST_X(p.location) AS lon, "
+        "doing.assignment, done.last_done FROM rescuers r "
         "LEFT JOIN LATERAL (SELECT * FROM track_points WHERE rescuer_id = r.id "
         "ORDER BY recorded_at DESC LIMIT 1) p ON true "
+        "LEFT JOIN LATERAL (SELECT json_build_object('id', a.id, 'area_id', a.area_id, "
+        "'area_name', s.name, 'sent_at', a.sent_at, 'heading_at', a.heading_at, "
+        "'arrived_at', a.arrived_at) AS assignment FROM assignments a "
+        "JOIN search_areas s ON s.search_id = a.search_id AND s.id = a.area_id "
+        "WHERE a.rescuer_id = r.id AND a.searched_at IS NULL AND a.declined_at IS NULL "
+        "AND a.cancelled_at IS NULL) doing ON true "
+        "LEFT JOIN LATERAL (SELECT json_build_object('area_id', a.area_id, 'area_name', s.name, "
+        "'kind', CASE WHEN a.searched_at IS NULL THEN 'declined' ELSE 'searched' END, "
+        "'at', COALESCE(a.searched_at, a.declined_at)) AS last_done FROM assignments a "
+        "JOIN search_areas s ON s.search_id = a.search_id AND s.id = a.area_id "
+        "WHERE a.rescuer_id = r.id AND COALESCE(a.searched_at, a.declined_at) IS NOT NULL "
+        "ORDER BY COALESCE(a.searched_at, a.declined_at) DESC LIMIT 1) done ON true "
         "WHERE r.search_id = :id ORDER BY r.joined_at"), {"id": search_id})
     return [
         {
             **{key: row[key] for key in ("id", "name", "joined_at", "left_at", "last_heard_at")},
             "position": None if row["recorded_at"] is None else
             {key: row[key] for key in ("lat", "lon", "accuracy_m", "recorded_at")},
+            "assignment": row["assignment"], "last_done": row["last_done"],
         }
         for row in rows.mappings()
     ]
 
 
+def _lines(fixes: list[Fix]) -> list[list[list[float]]]:
+    """The walked stretches, without the points a 2 m wobble adds."""
+    lines = []
+    for part in walked(fixes):
+        lat = part[0][2]
+        flat = {metres(lon, north, lat): (lon, north) for _, lon, north in part}
+        kept = LineString([metres(lon, north, lat) for _, lon, north in part]).simplify(2)
+        lines.append([[round(v, 6) for v in flat[xy]] for xy in kept.coords])
+    return lines
+
+
 async def tracks(session: AsyncSession, search_id: UUID) -> dict:
-    """Each person's track as a line, with the time of every point beside it. A line needs
-    two points; a single one shows as the person's position."""
+    """Each person's track as the stretches they walked. One with no two points in a row
+    shows only as the person's position."""
     rows = await session.execute(text(
-        "SELECT r.id, r.name, "
-        "ST_AsGeoJSON(ST_MakeLine(p.location ORDER BY p.recorded_at), 6) AS line, "
-        "array_agg(p.recorded_at ORDER BY p.recorded_at) AS times "
+        "SELECT r.id, r.name, p.recorded_at, ST_X(p.location) AS lon, ST_Y(p.location) AS lat "
         "FROM rescuers r JOIN track_points p ON p.rescuer_id = r.id WHERE r.search_id = :id "
-        "GROUP BY r.id HAVING COUNT(*) > 1 ORDER BY r.joined_at"), {"id": search_id})
-    return {"type": "FeatureCollection", "features": [
-        {"type": "Feature", "geometry": json.loads(row["line"]),
-         "properties": {"rescuer_id": str(row["id"]), "name": row["name"],
-                        "times": [at.isoformat() for at in row["times"]]}}
-        for row in rows.mappings()
-    ]}
+        "ORDER BY r.joined_at, r.id, p.recorded_at"), {"id": search_id})
+    features = []
+    for (rescuer_id, name), fixes in groupby(rows, key=lambda row: (row.id, row.name)):
+        lines = _lines([(f.recorded_at, f.lon, f.lat) for f in fixes])
+        if lines:
+            features.append({
+                "type": "Feature",
+                "geometry": {"type": "MultiLineString", "coordinates": lines},
+                "properties": {"rescuer_id": str(rescuer_id), "name": name}})
+    return {"type": "FeatureCollection", "features": features}

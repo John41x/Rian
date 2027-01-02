@@ -61,6 +61,10 @@ async def send(client, who, *points):
                              headers=bearer(who["token"]))
 
 
+def counts(response):
+    return {key: response.json()[key] for key in ("accepted", "dropped", "search_ended")}
+
+
 async def end(client, search):
     await client.post(f"/api/v1/searches/{search['id']}/end", headers=search["leader"])
 
@@ -133,7 +137,7 @@ async def test_sending_twice_stores_once(client, search):
     points = [point(20), point(10), point(0)]
     for _ in range(2):
         response = await send(client, who, *points)
-        assert response.json() == {"accepted": 3, "dropped": 0, "search_ended": False}
+        assert counts(response) == {"accepted": 3, "dropped": 0, "search_ended": False}
     assert await held(who["id"]) == 3
 
 
@@ -143,7 +147,7 @@ async def test_bad_points_are_left_out_and_counted(client, search):
            point(recorded_at=now(minutes=-6).isoformat()), point(recorded_at="2026-01-01T00:00:00"),
            point(recorded_at="1970-01-01T00:00:00Z"), "not a point", {}, None]
     response = await send(client, who, *bad, point(), point(recorded_at=now(minutes=-4).isoformat()))
-    assert response.json() == {"accepted": 2, "dropped": len(bad), "search_ended": False}
+    assert counts(response) == {"accepted": 2, "dropped": len(bad), "search_ended": False}
     # NaN isn't JSON, but Python and some phones will write it.
     body = json.dumps({"points": [point(30, lat=float("nan")), point(40, altitude_m=float("inf"))]})
     response = await client.post("/api/v1/track", content=body, headers=bearer(who["token"])
@@ -165,7 +169,7 @@ async def test_late_points_after_the_search_ended(client, search):
     await end(client, search)
     after = point(recorded_at=now(minutes=-1).isoformat())
     response = await send(client, who, before, after)
-    assert response.json() == {"accepted": 1, "dropped": 0, "search_ended": True}
+    assert counts(response) == {"accepted": 1, "dropped": 0, "search_ended": True}
     assert await held(who["id"]) == 1
 
 
@@ -173,7 +177,7 @@ async def test_leaving_and_what_the_team_sees(client, search, sign_in):
     _, rescuer = await sign_in(UserRole.RESCUER)
     who = await join(client, search)
     quiet = await join(client, search, name="Ash")
-    await send(client, who, point(20, lon=-111.791), point(0, lon=-111.792))
+    await send(client, who, point(20, lon=-111.7901), point(0, lon=-111.7903))
     left_at = now(seconds=0).isoformat()
     for _ in range(2):
         response = await client.post("/api/v1/leave", json={"at": left_at},
@@ -181,7 +185,7 @@ async def test_leaving_and_what_the_team_sees(client, search, sign_in):
         assert response.status_code == 204
     assert (await client.post("/api/v1/leave", headers=bearer(quiet["token"]))).status_code == 204
     # Walked before leaving but sent afterwards counts; walked well after does not.
-    sent = await send(client, who, point(10),
+    sent = await send(client, who, point(10, lon=-111.7902),
                       point(recorded_at=now(minutes=-3).isoformat()))
     assert sent.json()["accepted"] == 1
 
@@ -189,15 +193,15 @@ async def test_leaving_and_what_the_team_sees(client, search, sign_in):
     assert [p["name"] for p in people] == ["Sam", "Ash"]
     sam, ash = people
     assert datetime.fromisoformat(sam["left_at"]) == datetime.fromisoformat(left_at)
-    assert sam["position"]["lon"] == pytest.approx(-111.792) and sam["position"]["accuracy_m"] == 5
+    assert sam["position"]["lon"] == pytest.approx(-111.7903) and sam["position"]["accuracy_m"] == 5
     assert sam["joined_at"] and sam["last_heard_at"] and ash["position"] is None
     assert "token" not in json.dumps(people)
 
     found = (await client.get(f"/api/v1/searches/{search['id']}/tracks", headers=rescuer)).json()
     [line] = found["features"]
-    assert line["geometry"]["type"] == "LineString"
-    times = line["properties"]["times"]
-    assert len(line["geometry"]["coordinates"]) == len(times) == 3 and times == sorted(times)
+    assert line["geometry"]["type"] == "MultiLineString" and "times" not in line["properties"]
+    [walked] = line["geometry"]["coordinates"]  # three points in a straight line need two
+    assert [x for x, _ in walked] == [-111.7901, -111.7903]
     for path in ("rescuers", "tracks"):
         url = f"/api/v1/searches/{uuid4()}/{path}"
         assert (await client.get(url, headers=rescuer)).status_code == 404

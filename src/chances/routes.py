@@ -18,6 +18,12 @@ Leader = Annotated[User, Depends(require_role(UserRole.ADMIN, UserRole.LEADER))]
 UNKNOWN = "Unknown search"
 
 
+def _shown(search: Search, user: User) -> Search:
+    """The code lets anyone holding it join, so only leaders are given it."""
+    leads = user.role in (UserRole.ADMIN, UserRole.LEADER)
+    return search if leads else search.model_copy(update={"join_code": None})
+
+
 def _found(value):
     if value is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, UNKNOWN)
@@ -40,20 +46,21 @@ async def start(body: NewSearch, trail: KnownTrail, session: Session, user: Lead
         stored = await create_search(session, trail.slug, body, user, trail.bbox, sections)
         sent = stored or await get_search(session, body.id)
     if sent and sent.trail == trail.slug:
-        return sent
+        return _shown(sent, user)
     if sent:
         raise HTTPException(status.HTTP_409_CONFLICT, "That search id is already in use")
     raise HTTPException(status.HTTP_409_CONFLICT, "A search is already open for this trail")
 
 
 @router.get("/trails/{slug}/searches/open")
-async def current(trail: KnownTrail, session: Session, _: SignedIn) -> Search | None:
-    return await open_search(session, trail.slug)
+async def current(trail: KnownTrail, session: Session, user: SignedIn) -> Search | None:
+    found = await open_search(session, trail.slug)
+    return found and _shown(found, user)
 
 
 @router.get("/searches/{search_id}")
-async def search(search_id: UUID, session: Session, _: SignedIn) -> Search:
-    return _found(await get_search(session, search_id))
+async def search(search_id: UUID, session: Session, user: SignedIn) -> Search:
+    return _shown(_found(await get_search(session, search_id)), user)
 
 
 @router.get("/searches/{search_id}/areas")
@@ -62,5 +69,5 @@ async def areas(search_id: UUID, session: Session, _: SignedIn) -> dict:
 
 
 @router.post("/searches/{search_id}/end")
-async def end(search_id: UUID, session: Session, _: Leader) -> Search:
-    return _found(await end_search(session, search_id))
+async def end(search_id: UUID, session: Session, user: Leader) -> Search:
+    return _shown(_found(await end_search(session, search_id)), user)

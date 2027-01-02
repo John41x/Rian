@@ -1,7 +1,7 @@
-"""Joining a search by its code, and what a rescuer's phone sends back.
+"""Joining a search by its code, what a rescuer's phone sends back, and sending them places.
 
 A phone has no account. Joining gives it a token that works for these endpoints and that
-one search only; signed-in people read what it sends.
+one search only; signed-in people read what it sends, and leaders send people to areas.
 """
 
 from typing import Annotated, Any
@@ -12,8 +12,9 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, Field
 
 from src.auth.routes import Session
+from src.chances.routes import Leader
 from src.incidents.routes import SignedIn
-from src.rescuers import store
+from src.rescuers import store, tasks
 from src.sources.trails import TRAILS
 
 router = APIRouter(prefix="/api/v1", tags=["rescuers"])
@@ -38,6 +39,11 @@ Joined = Annotated[store.Rescuer, Depends(joined_rescuer)]
 
 class Track(BaseModel):
     points: list[Any] = Field(max_length=store.BATCH)  # each is checked by itself
+    holding: str | None = None  # the assignment the phone already has
+
+
+class Reports(BaseModel):
+    reports: list[Any] = Field(max_length=tasks.REPORT_BATCH)  # likewise
 
 
 class Leaving(BaseModel):
@@ -63,7 +69,37 @@ async def join(body: store.Joining, session: Session) -> dict:
 @router.post("/track")
 async def track(body: Track, session: Session, rescuer: Joined) -> dict:
     accepted, dropped = await store.add_points(session, rescuer, body.points)
-    return {"accepted": accepted, "dropped": dropped, "search_ended": rescuer.ended_at is not None}
+    # Nothing left to do or see once the search is over for them.
+    out = rescuer.ended_at is None and rescuer.left_at is None
+    found = await tasks.found(session, rescuer.search_id)
+    return {"accepted": accepted, "dropped": dropped, "search_ended": rescuer.ended_at is not None,
+            "assignment": await tasks.current(session, rescuer, body.holding) if out else None,
+            "teammates": await tasks.teammates(session, rescuer) if out else [],
+            "found": found and {key: found[key] for key in ("name", "at", "lat", "lon")}}
+
+
+@router.post("/reports")
+async def reports(body: Reports, session: Session, rescuer: Joined) -> dict:
+    accepted, dropped = await tasks.add_reports(session, rescuer, body.reports)
+    return {"accepted": accepted, "dropped": dropped}
+
+
+@router.post("/searches/{search_id}/assignments", status_code=status.HTTP_201_CREATED)
+async def send(search_id: UUID, body: tasks.NewAssignment, session: Session, user: Leader) -> dict:
+    try:
+        return await tasks.send(session, search_id, body, user.id)
+    except LookupError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from None
+    except tasks.Refused as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
+
+
+@router.post("/assignments/{assignment_id}/cancel")
+async def cancel(assignment_id: UUID, session: Session, _: Leader) -> dict:
+    found = await tasks.cancel(session, assignment_id)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown assignment")
+    return found
 
 
 @router.post("/leave", status_code=status.HTTP_204_NO_CONTENT)

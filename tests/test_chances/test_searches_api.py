@@ -40,9 +40,10 @@ async def test_a_leader_starts_and_everyone_signed_in_reads(client, trail, sign_
     search = created.json()
     assert search["seen_on_trail"] and search["seen_place"] == "Main"
     assert search["lat"] == pytest.approx(34.82, abs=1e-6)  # moved onto the trail
-    assert search["ended_at"] is None and "join_code" not in search
-    assert (await client.get(url(trail) + "/open", headers=rescuer)).json() == search
-    assert (await client.get(f"/api/v1/searches/{search['id']}", headers=rescuer)).json() == search
+    assert search["ended_at"] is None and len(search["join_code"]) == 6
+    theirs = search | {"join_code": None}
+    assert (await client.get(url(trail) + "/open", headers=rescuer)).json() == theirs
+    assert (await client.get(f"/api/v1/searches/{search['id']}", headers=rescuer)).json() == theirs
     summed, found = await total(client, search["id"], rescuer)
     assert summed == pytest.approx(1)
     first = found["features"][0]["properties"]
