@@ -13,6 +13,7 @@ before the next one starts.
 | T-02 | Remove the old ranch app, keep the parts we reuse | Old version tagged, remaining tests pass | done |
 | T-03 | Incident log: the team records a report with time, place and who logged it | Log a report and see it listed and on the map | done |
 | T-04 | Clickable designs for the phone and command map | Tap through a whole search | doing |
+| T-17 | Host on AWS | The website opens from a public link | todo |
 
 ## Where to look
 
@@ -45,5 +46,4 @@ before the next one starts.
 | --- | --- | --- | --- |
 | T-15 | Command map | Run a search from a laptop | todo |
 | T-16 | Practice search driven only by replayed GPS | One command runs it | todo |
-| T-17 | Host on AWS | Phone works away from home | todo |
 | T-18 | Public replay and write-up | A link anyone can open | todo |
