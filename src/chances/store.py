@@ -19,6 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.auth.users import User
 from src.chances.areas import ON_TRAIL_M, build_areas, distance_facts, grid_for
+from src.chances import searched
+from src.chances.coverage import after_search
 from src.chances.model import Grid, chances, reach
 from src.incidents.log import CLOCK_SLACK
 from src.rescuers import tasks
@@ -186,9 +188,11 @@ async def create_search(session: AsyncSession, trail: str, new: NewSearch, user:
 
 
 async def _recompute(session: AsyncSession, search_id: UUID, now: datetime) -> None:
-    """Work out the chances again from the stored cells, now that they could be farther."""
+    """Work out the chances again from the stored cells: they could be farther by now, and
+    more ground has been searched."""
     row = (await session.execute(text(
-        "SELECT grid, cells, seen_at FROM searches WHERE id = :id AND ended_at IS NULL "
+        "SELECT grid, cells, seen_at, ST_Y(seen_location) AS lat, ST_X(seen_location) AS lon "
+        "FROM searches WHERE id = :id AND ended_at IS NULL "
         "AND computed_at < :stale FOR UPDATE SKIP LOCKED"),
         {"id": search_id, "stale": now - STALE_AFTER})).mappings().first()
     if row is None:
@@ -198,12 +202,21 @@ async def _recompute(session: AsyncSession, search_id: UUID, now: datetime) -> N
     grid = Grid(**stored)
     cells, trail_m = _unpack(row["cells"])
     hours = max(0.0, (now - row["seen_at"]).total_seconds() / 3600)
-    chance, outside = chances(grid, seen, hours, trail_m)
+    tracks = await searched.read_tracks(session, search_id)
     areas = (await session.execute(text(
         "SELECT position, ground_m2 FROM search_areas WHERE search_id = :id ORDER BY position"),
         {"id": search_id})).all()
-    totals = np.bincount(cells, chance, len(areas))
-    facts = distance_facts(grid, seen, cells, areas, reach(hours))
+
+    def work() -> tuple[np.ndarray, float, list[dict]]:
+        before, beyond = chances(grid, seen, hours, trail_m)
+        found, last = searched.cover(grid, tracks, row["seen_at"], (row["lat"], row["lon"]))
+        chance, outside = after_search(before, beyond, found)
+        done = searched.area_facts(cells, len(areas), before, found, last, row["seen_at"])
+        facts = distance_facts(grid, seen, cells, areas, reach(hours))
+        return (np.bincount(cells, chance, len(areas)), outside,
+                [fact | more for fact, more in zip(facts, done)])
+
+    totals, outside, facts = await asyncio.to_thread(work)
     await session.execute(text(
         "UPDATE search_areas SET chance_now = :chance, facts = CAST(:facts AS jsonb) "
         "WHERE search_id = :id AND position = :position"),
@@ -215,8 +228,10 @@ async def _recompute(session: AsyncSession, search_id: UUID, now: datetime) -> N
     await session.commit()
 
 
-async def search_areas(session: AsyncSession, search_id: UUID) -> dict | None:
-    """The areas as GeoJSON, with the chance of being outside the map."""
+async def search_areas(session: AsyncSession, search_id: UUID,
+                       shapes: bool = True) -> dict | None:
+    """The areas as GeoJSON, with the chance of being outside the map. Shapes never change,
+    so a page that has them can leave them out."""
     await _recompute(session, search_id, datetime.now(timezone.utc))
     search = (await session.execute(text(
         "SELECT outside_start, outside_now, computed_at FROM searches WHERE id = :id"),
@@ -225,12 +240,12 @@ async def search_areas(session: AsyncSession, search_id: UUID) -> dict | None:
         return None
     rows = await session.execute(text(
         "SELECT id, name, kind, official, length_m, ground_m2, hours, chance_start, chance_now, "
-        "facts, ST_AsGeoJSON(geometry, 6) AS geometry FROM search_areas "
-        "WHERE search_id = :id ORDER BY position"), {"id": search_id})
+        "facts, CASE WHEN :shapes THEN ST_AsGeoJSON(geometry, 6) END AS geometry FROM search_areas "
+        "WHERE search_id = :id ORDER BY position"), {"id": search_id, "shapes": shapes})
     return {"type": "FeatureCollection", **search, "features": [
         {
             "type": "Feature",
-            "geometry": json.loads(row["geometry"]),
+            "geometry": json.loads(row["geometry"]) if shapes else None,
             "properties": {
                 **{key: row[key] for key in ("name", "kind", "official", "length_m", "ground_m2",
                                              "hours", "chance_start")},

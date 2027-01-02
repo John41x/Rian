@@ -64,8 +64,8 @@ async def search(search_id: UUID, session: Session, user: SignedIn) -> Search:
 
 
 @router.get("/searches/{search_id}/areas")
-async def areas(search_id: UUID, session: Session, _: SignedIn) -> dict:
-    return _found(await search_areas(session, search_id))
+async def areas(search_id: UUID, session: Session, _: SignedIn, shapes: bool = True) -> dict:
+    return _found(await search_areas(session, search_id, shapes))
 
 
 @router.post("/searches/{search_id}/end")

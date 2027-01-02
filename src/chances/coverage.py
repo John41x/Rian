@@ -32,7 +32,7 @@ SPOTS = 3  # each cell is judged at 3 x 3 places in it
 
 def steps(track: list[tuple[float, float, float]]) -> np.ndarray:
     """One unbroken piece of track, (x, y, hours) in metres, as rows of
-    (middle x, middle y, metres, hours), none longer than about STEP_M."""
+    (middle x, middle y, metres, hours taken, when), none longer than about STEP_M."""
     rows = []
     x, y, at = track[0]
     for next_x, next_y, next_at in track[1:]:
@@ -43,9 +43,10 @@ def steps(track: list[tuple[float, float, float]]) -> np.ndarray:
         for part in range(parts):
             share = (part + 0.5) / parts
             rows.append((x + share * (next_x - x), y + share * (next_y - y),
-                         metres / parts, (next_at - at) / parts))
+                         metres / parts, (next_at - at) / parts,
+                         at + share * (next_at - at)))
         x, y, at = next_x, next_y, next_at
-    return np.array(rows, dtype=float).reshape(-1, 4)
+    return np.array(rows, dtype=float).reshape(-1, 5)
 
 
 def chance_found(grid: Grid, walked: np.ndarray, dark: np.ndarray) -> np.ndarray:
@@ -56,7 +57,7 @@ def chance_found(grid: Grid, walked: np.ndarray, dark: np.ndarray) -> np.ndarray
     """
     effort = np.zeros((grid.size, SPOTS ** 2))
     if len(walked):
-        x, y, metres, hours = walked.T
+        x, y, metres, hours, _ = walked.T
         width = np.where(dark, DARK_WIDTH_M, DAY_WIDTH_M)
         slow_enough = np.minimum(1.0, SEARCH_M_PER_HOUR * hours / metres)
         strength = width ** 2 / (8 * math.pi) * metres * slow_enough

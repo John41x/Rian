@@ -56,6 +56,12 @@ def parse(day: date, lat: float, lon: float) -> dict:
     }
 
 
+def is_dark(at: datetime, lat: float, lon: float) -> bool:
+    """Too dark to see without a light: the sun is more than 6° down."""
+    day = at.astimezone(LOCAL_TIME).date()
+    return not _sun(day, lat, lon, CIVIL, True) <= at <= _sun(day, lat, lon, CIVIL, False)
+
+
 async def fetch(client, trail: Trail) -> SourceResult:
     today = now_utc().astimezone(LOCAL_TIME).date()
     data = parse(today, trail.lat, trail.lon)
