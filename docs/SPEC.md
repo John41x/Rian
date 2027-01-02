@@ -59,11 +59,13 @@ real photo was sent.
    depends on distance from the path, pace and darkness, worked out from the track; the
    rescuer isn't asked. It never reaches zero, because searchers miss people.
    See [how](ACCURACY.md#searched-ground).
+8. The leader logs reports that come in. One that may be the missing hiker is marked maybe,
+   probably or certain, and moves the chances toward it. One they couldn't have walked to in
+   time is flagged and not counted. See [how](ACCURACY.md#sightings).
 
 Not built yet:
 
-- Reports the leader logs, and camera photos, shift the numbers. Anything that doesn't fit
-  the timeline is flagged for the leader.
+- Camera photos shift the numbers too.
 
 ## Architecture
 

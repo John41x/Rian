@@ -42,6 +42,18 @@ with searchers on foot and adult-sized targets that don't answer:
 The tests were not in Sedona's kind of country, and someone who can call out is easier to
 find than this says. It also assumes the hiker stays put, so old searches may count too much.
 
+## Sightings
+
+A leader can mark a logged report as a sighting: maybe, probably or certainly the missing
+hiker. We take those as 30%, 70% and 95%. The numbers are our assumption, not measured.
+
+- Each sighting is treated as one possible new last-seen point, and the chances are the
+  average over all of them, including that none was the hiker. A later true sighting
+  replaces an earlier one.
+- Ground walked before a sighting doesn't count against where they went afterwards.
+- A sighting too far to have walked to in time (5 km/h in a straight line), or from before
+  they were last seen, is marked and not counted.
+
 ## Limits
 
 Fifty cases from one dry state can't show small gains. The cases don't record how long the

@@ -36,7 +36,7 @@ before the next one starts.
 
 | | Ticket | You can see | Status |
 | --- | --- | --- | --- |
-| T-12 | Logged reports change the chances | The leader logs a sighting, map updates | todo |
+| T-12 | Logged reports change the chances | The leader logs a sighting, map updates | done |
 | T-13 | Entrance and summit camera photos | Email a real photo, confirm the person | todo |
 | T-14 | Weather and daylight warnings | Live warnings on the map | done |
 
@@ -44,6 +44,6 @@ before the next one starts.
 
 | | Ticket | You can see | Status |
 | --- | --- | --- | --- |
-| T-15 | Command map | Run a search from a laptop | todo |
+| T-15 | Command map | Run a search from a laptop | doing |
 | T-16 | Practice search driven only by replayed GPS | One command runs it | todo |
 | T-18 | Public replay and write-up | A link anyone can open | todo |
