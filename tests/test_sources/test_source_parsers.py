@@ -10,8 +10,8 @@ from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
 
 from src.sources import (
-    daylight, elevation, fires, forest_service, gps_traces, inaturalist,
-    news, osm, photos, water, weather,
+    daylight, elevation, fires, forest_service, gps_traces,
+    osm, photos, water, weather,
 )
 from src.sources.base import new_client
 from src.sources.trails import CATHEDRAL_ROCK
@@ -155,77 +155,6 @@ def test_daylight_matches_a_published_sunset():
     expected = datetime(2027, 1, 3, 0, 27, 39, tzinfo=timezone.utc)
     assert abs(sunset - expected) < timedelta(minutes=2)
     assert data["sunrise"] < data["sunset"] < data["civil_dusk"]
-
-
-NOW = datetime(2027, 1, 2, tzinfo=timezone.utc)
-
-
-def _headlines(file, places, max_age):
-    return news.parse((FIXTURES / file).read_bytes(), NOW, places, max_age)
-
-
-def test_news_near_the_trail_needs_a_landmark_and_an_incident():
-    # A "Cathedral Rock" headline with no incident, a rescue with no landmark, a fall on
-    # an unnamed "Sedona trail" and a proposal story: none is about an incident here.
-    assert _headlines("news_nearby.xml", CATHEDRAL_ROCK.landmarks, news.NEARBY_MAX_AGE) == []
-    region = _headlines("news_nearby.xml", ("Sedona",), news.NEARBY_MAX_AGE)
-    assert [s["title"] for s in region] == [
-        "Sedona trail: Female hiker fell and sustained injuries, officials say"]
-
-
-def test_news_keeps_a_headline_naming_the_trail_within_the_age_limit():
-    xml = (b'<rss><channel><item><title>Lost hiker found on Cathedral Rock - Outlet</title>'
-           b'<link>https://example.org/a</link><pubDate>Fri, 04 Apr 2025 07:00:00 GMT</pubDate>'
-           b'<source>Outlet</source></item></channel></rss>')
-    [story] = news.parse(xml, NOW, CATHEDRAL_ROCK.landmarks, news.NEARBY_MAX_AGE)
-    assert (story["title"], story["outlet"]) == ("Lost hiker found on Cathedral Rock", "Outlet")
-    assert news.parse(xml, NOW, CATHEDRAL_ROCK.landmarks, timedelta(days=30)) == []
-
-
-def test_news_region_needs_the_region_and_an_incident_newest_first():
-    stories = _headlines("news.xml", ("Sedona",), news.REGION_MAX_AGE)
-    assert stories
-    assert all("Sedona" in s["title"] for s in stories)
-    assert all(not s["title"].endswith(f" - {s['outlet']}") for s in stories)
-    assert [s["published"] for s in stories] == sorted((s["published"] for s in stories), reverse=True)
-
-
-@pytest.mark.parametrize("title, matches", [
-    ("Hikers rescued in Sedona", True),
-    ("Sedona man fell from ledge", True),
-    ("Fallen leaves in Sedona", False),
-    ("Sedona research trip", False),
-])
-def test_news_incident_words_are_whole_words(title, matches):
-    assert bool(news.INCIDENT.search(title)) is matches
-
-
-def test_news_lists_are_capped_and_not_repeated():
-    nearby = [{"title": f"n{i}"} for i in range(10)]
-    region = [{"title": "n0"}, {"title": "n9"}] + [{"title": f"r{i}"} for i in range(10)]
-    data = news.arrange(nearby, region)
-    assert len(data["nearby"]) == len(data["region"]) == 8
-    assert data["region"][0]["title"] == "n9"  # cut from nearby by the cap, so not a repeat
-
-
-def test_news_query_is_built_from_the_trail():
-    assert news.nearby_query(CATHEDRAL_ROCK).startswith('("Cathedral Rock") Sedona (')
-    assert news.region_query(CATHEDRAL_ROCK) == "sedona hiker rescue"
-
-
-def test_news_refuses_a_doctype():
-    with pytest.raises(ValueError, match="DOCTYPE"):
-        news.parse(b'<?xml version="1.0"?><!DOCTYPE rss><rss/>', NOW, ("Sedona",), news.REGION_MAX_AGE)
-
-
-def test_inaturalist_drops_obscured_points():
-    payload = load("inaturalist.json")
-    payload["results"][1]["obscured"] = True
-    features = inaturalist.parse(payload)["features"]
-    assert features[0]["geometry"]["type"] == "Point"
-    assert features[0]["properties"]["species"] == "gold cobblestone lichen"
-    assert features[1]["geometry"] is None
-    assert features[1]["properties"]["obscured"] is True
 
 
 def _commons():

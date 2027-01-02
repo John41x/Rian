@@ -125,3 +125,31 @@ def test_unknown_trail_is_404_and_list_and_page_work():
     assert (trail["slug"], trail["name"]) == ("cathedral-rock", "Cathedral Rock")
     assert client.get("/").status_code == 200
     assert client.get("/static/app.js").status_code == 200
+
+
+async def test_a_trail_map_cached_without_roads_is_fetched_again(tmp_path, monkeypatch):
+    ingest_module._write_cache(tmp_path, SourceResult("osm", "Osm", "ok", "old", _trail_data()))
+    calls = []
+    source = fake_source("osm", calls, _trail_data() | {"roads": []})
+    # Only the real OpenStreetMap module gets this rule, so stand the fake in for it.
+    monkeypatch.setattr(ingest_module, "osm", source)
+    use(monkeypatch, source)
+    assert (await run(tmp_path))["osm"].data["roads"] == []
+    await run(tmp_path)
+    assert calls == ["osm"]  # the new copy has roads, so it is reused
+
+
+@pytest.mark.parametrize("osm_fails", [False, True])
+async def test_visits_are_only_sent_once_checked(tmp_path, monkeypatch, osm_fails):
+    osm_data = _trail_data() | {"roads": []}
+    osm_data["features"][0]["geometry"]["coordinates"] = [[-111.80, 34.82], [-111.79, 34.82]]
+    point = {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-111.795, 34.821]},
+             "properties": {"date": "2026-01-01", "accuracy_m": 5, "link": "x", "visit": 0}}
+    use(monkeypatch, fake_source("visits", [], {"features": [point]}),
+        fake_source("osm", [], osm_data, fail=osm_fails))
+    sent = [r async for r in ingest_module.ingest(CATHEDRAL_ROCK, tmp_path)]
+    [visits_result] = [r for r in sent if r.key == "visits"]
+    if osm_fails:
+        assert (visits_result.status, visits_result.data) == ("failed", None)
+    else:
+        assert visits_result.data["features"][0]["properties"]["trail_ft"] > 100
