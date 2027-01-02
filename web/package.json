@@ -1,0 +1,25 @@
+{
+  "name": "rian-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc",
+    "build": "tsc && vite build"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.2.8",
+    "maplibre-contour": "0.2.0",
+    "maplibre-gl": "6.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/geojson": "7946.0.16",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
+  }
+}
