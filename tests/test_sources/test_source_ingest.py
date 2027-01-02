@@ -119,6 +119,18 @@ def test_load_streams_each_source_then_done(tmp_path, monkeypatch):
     assert sent == {"weather": "ok", "water": "failed"}
 
 
+def test_conditions_are_only_what_changes_by_the_hour(tmp_path, monkeypatch):
+    hourly = fake_source("weather", []), fake_source("fires", [], fail=True)
+    use(monkeypatch, *hourly, fake_source("osm", []))
+    monkeypatch.setattr(ingest_module, "HOURLY", hourly)
+    monkeypatch.setattr(ingest_module, "cache_folder", lambda trail: tmp_path)
+    client = TestClient(app)
+    found = client.get("/api/trails/cathedral-rock/conditions").json()
+    assert {key: result["status"] for key, result in found.items()} == {
+        "weather": "ok", "fires": "failed"}
+    assert client.get("/api/trails/nowhere/conditions").status_code == 404
+
+
 def test_unknown_trail_is_404_and_list_works():
     client = TestClient(app)
     assert client.get("/api/trails/nowhere/load").status_code == 404

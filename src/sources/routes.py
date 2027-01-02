@@ -8,8 +8,8 @@ from dataclasses import asdict
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
-from .ingest import SOURCES, ingest
-from .trails import TRAILS
+from .ingest import SOURCES, conditions, ingest
+from .trails import TRAILS, Trail
 
 router = APIRouter()
 
@@ -20,11 +20,22 @@ def trails() -> list[dict]:
     return [asdict(trail) | {"sources": sources} for trail in TRAILS.values()]
 
 
-@router.get("/api/trails/{slug}/load")
-def load(slug: str) -> StreamingResponse:
+def _known(slug: str) -> Trail:
     trail = TRAILS.get(slug)
     if trail is None:
         raise HTTPException(status_code=404, detail="Unknown trail")
+    return trail
+
+
+@router.get("/api/trails/{slug}/conditions")
+async def current_conditions(slug: str) -> dict:
+    """Weather, wildfires and daylight, from the cache while it is fresh."""
+    return {key: asdict(result) for key, result in (await conditions(_known(slug))).items()}
+
+
+@router.get("/api/trails/{slug}/load")
+def load(slug: str) -> StreamingResponse:
+    trail = _known(slug)
 
     async def events():
         async for result in ingest(trail):

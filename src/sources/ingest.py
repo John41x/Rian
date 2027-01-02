@@ -41,6 +41,7 @@ SOURCES = (
     (visits, 7 * DAY),
     (photos, 7 * DAY),
 )
+HOURLY = (weather, fires, daylight)
 
 
 def cache_folder(trail: Trail) -> Path:
@@ -153,6 +154,16 @@ def check_visits(found: SourceResult, trails_osm: SourceResult, trail: Trail) ->
         summary=f"{plural(count, 'spot')} away from mapped trails",
         stale=found.stale or trails_osm.stale,
     )
+
+
+async def conditions(trail: Trail, folder: Path | None = None) -> dict[str, SourceResult]:
+    """Only what changes by the hour, for a page that stays open through a search."""
+    folder = folder or cache_folder(trail)
+    async with new_client() as client:
+        results = await asyncio.gather(*(
+            _load(source, max_age, client, trail, folder)
+            for source, max_age in SOURCES if source in HOURLY))
+    return {result.key: result for result in results}
 
 
 async def ingest(trail: Trail, folder: Path | None = None) -> AsyncIterator[SourceResult]:

@@ -20,6 +20,8 @@ check next. The first map is Cathedral Rock in Sedona.
   then shows its chance, the reasons for it, and its place in the search order. The map
   reaches about 5 km each way, and the chance that they are beyond it is shown too. See
   [how accurate this is](docs/ACCURACY.md).
+- Weather alerts, the next 12 hours and the last of the daylight above the search list,
+  refreshed while the page stays open.
 - An Android app for rescuers (`phone/`): save a trail while there is signal, then see the map,
   contours, trail sections and your own position with none. Day and night looks follow the sun.
 - Building blocks for later tickets: walking time over terrain, and reading photos from a
