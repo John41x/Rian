@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ago, dayAndTime, milesToLines } from "./format";
-import type { Incident, User } from "./store";
+import type { SightingState } from "./search";
+import { SureChoice, sightingWords } from "./Sighting";
+import type { Incident, Sure, User } from "./store";
 
 // The focus trail's name and line pieces, for "0.2 mi from ...".
 export interface NearTrail {
@@ -16,7 +18,7 @@ function place({ spot }: Incident, trail: NearTrail | null) {
   return `, ${miles < 0.1 ? "less than 0.1" : miles.toFixed(1)} mi from ${trail.name}`;
 }
 
-export function Incidents({ user, incidents, updated, failed, trail, selected, fresh,
+export function Incidents({ user, incidents, updated, failed, trail, selected, fresh, sightings,
   onSignIn, onLog, onSelect }: {
   user: User | null;
   incidents: Incident[];
@@ -25,6 +27,7 @@ export function Incidents({ user, incidents, updated, failed, trail, selected, f
   trail: NearTrail | null;
   selected: string | null;
   fresh: string | null;
+  sightings: SightingState[]; // only while a search is on
   onSignIn: () => void;
   onLog: () => void;
   onSelect: (id: string) => void;
@@ -62,6 +65,7 @@ export function Incidents({ user, incidents, updated, failed, trail, selected, f
                   <span className="report">{incident.report}</span>
                   <span className="small">{dayAndTime(incident.occurredAt) + place(incident, trail)}</span>
                   <span className="small">{`Logged by ${incident.loggedBy}`}</span>
+                  <SightingLine state={sightings.find((s) => s.id === incident.id)} />
                 </button>
               </li>
             ))}
@@ -72,7 +76,19 @@ export function Incidents({ user, incidents, updated, failed, trail, selected, f
   );
 }
 
-export function IncidentDetail({ incident, onClose }: { incident: Incident; onClose: () => void }) {
+function SightingLine({ state }: { state: SightingState | undefined }) {
+  if (!state) return null;
+  return <span className={state.problem ? "small lost" : "small"}>{sightingWords(state)}</span>;
+}
+
+export function IncidentDetail({ incident, state, onSighting, onClose }: {
+  incident: Incident;
+  state: SightingState | undefined;
+  // Only for a leader with a search open.
+  onSighting: ((sighting: Sure | null) => Promise<void>) | null;
+  onClose: () => void;
+}) {
+  const [failed, setFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const [copied, setCopied] = useState("Copy");
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
@@ -108,6 +124,14 @@ export function IncidentDetail({ incident, onClose }: { incident: Incident; onCl
           <button type="button" className="link" aria-live="polite" onClick={copy}>{copied}</button>
         </dd>
       </dl>
+      {onSighting && (
+        <SureChoice value={incident.sighting} onChange={(sighting) => {
+          setFailed(false);
+          onSighting(sighting).catch(() => setFailed(true));
+        }} />
+      )}
+      {failed && <p className="error" role="alert">Not saved. Try again.</p>}
+      <p><SightingLine state={state} /></p>
     </div>
   );
 }

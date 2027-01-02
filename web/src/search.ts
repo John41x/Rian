@@ -3,7 +3,7 @@
 import type { FeatureCollection, LineString, MultiLineString, MultiPolygon, Polygon, Position } from "geojson";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Sections } from "./api";
-import { ApiError, post, request, type Spot, type User } from "./store";
+import { ApiError, post, request, type Spot, type Sure, type User } from "./store";
 
 const METRES_PER_MILE = 1609.344;
 const SQUARE_METRES_PER_ACRE = 4046.856;
@@ -57,12 +57,20 @@ export interface AreaProps {
   searched_at?: string;
 }
 
+// A sighting, and why it can't count if it doesn't.
+export interface SightingState {
+  id: string;
+  sure: Sure;
+  problem: "before" | "too_far" | null;
+}
+
 export type Shape = LineString | MultiLineString | Polygon | MultiPolygon;
 
 export interface Areas extends FeatureCollection<Shape, AreaProps> {
   outside_start: number;
   outside_now: number;
   computed_at: string;
+  sightings: SightingState[];
 }
 
 export interface NewSearch {

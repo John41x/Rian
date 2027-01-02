@@ -221,6 +221,7 @@ export function AreaDetail({ area, areas, level, team, onClose }: {
 }) {
   const place = ranked(areas).findIndex((a) => a.id === area.id) + 1;
   const trail = area.kind === "trail";
+  const counted = areas.sightings.filter((s) => !s.problem).length;
   let official = "Not on the official map";
   if (area.official) official = "On the official map";
   else if (area.official === null) official = "Couldn't check the official map";
@@ -237,6 +238,9 @@ export function AreaDetail({ area, areas, level, team, onClose }: {
       {team}
       <h3>Why this number</h3>
       <ul className="reasons">{reasons(area).map((text) => <li key={text}>{text}</li>)}</ul>
+      {counted > 0 && (
+        <p>{counted === 1 ? "A logged sighting changed this number too. It is in the Log." : `${counted} logged sightings changed this number too. They are in the Log.`}</p>
+      )}
       {area.searched_at && (
         <>
           <h3>Searched</h3>

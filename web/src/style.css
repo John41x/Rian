@@ -209,7 +209,7 @@ body:not([data-view="main"]) .pin:not(.draft) { pointer-events: none; }
 /* Incident detail popup */
 .detail-popup { z-index: 2; } /* above other pins */
 .maplibregl-popup.detail-popup .maplibregl-popup-content { width: 280px; padding: 12px 16px; }
-.detail { max-height: min(400px, 40vh); overflow-y: auto; font-size: 15px; }
+.detail { max-height: min(440px, 52vh); overflow-y: auto; font-size: 15px; }
 .detail h2 { margin: 0; }
 .detail .report { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .detail dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 12px 0 0; }
@@ -409,3 +409,10 @@ body:has(#why) #found { right: 320px; }
 .found-mark { z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
 .found-mark i { width: 22px; height: 22px; transform: rotate(45deg); background: var(--ink); border: 3px solid #FFFFFF; box-shadow: var(--shadow); }
 .found-mark span { padding: 3px 8px; font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--paper); background: var(--ink); border-radius: 6px; }
+
+/* Was it the missing hiker? */
+.sure { border: 0; margin: 16px 0 0; padding: 0; }
+.sure legend { padding: 0; font-weight: 600; margin-bottom: 4px; }
+.sure label { display: flex; align-items: center; gap: 8px; min-height: 36px; margin: 0; font-weight: 400; }
+.sure input { width: 18px; height: 18px; margin: 0; accent-color: var(--trail); }
+.detail .sure div { display: grid; grid-template-columns: 1.4fr 1fr; }

@@ -16,7 +16,7 @@ import { SignIn } from "./SignIn";
 import { levels as levelsOf, percent, ranked, searchApi, snap, useSearch, type NewSearch } from "./search";
 import { AreaDetail, SearchEntry, SearchList, TopStrip } from "./SearchView";
 import { emptySearch, StartSearch, type SearchDraft } from "./StartSearch";
-import { ApiError, store, type Incident, type NewIncident, type Spot, type User } from "./store";
+import { ApiError, store, type Incident, type NewIncident, type Spot, type Sure, type User } from "./store";
 import { ago, clock, toZoneInput } from "./format";
 import { onArea, outOfContact, staleAge, useNow, useTeam, type Person } from "./team";
 import { Checklist, Chooser, Loaded } from "./TrailPanel";
@@ -401,9 +401,18 @@ export function App() {
     // Shown at once; the refresh then puts the list in the server's order.
     setIncidents((list) => [saved, ...list.filter((i) => i.id !== saved.id)]);
     refresh();
+    if (saved.sighting) current.refresh();
     setDraft(emptyDraft);
     setFresh(saved.id);
     show("main", `incident-${saved.id}`);
+  }
+
+  const judging = !!user?.leads && !!current.search && !current.search.ended_at;
+
+  async function setSighting(id: string, sighting: Sure | null) {
+    await store.setSighting(trail!.slug, id, sighting);
+    setIncidents((list) => list.map((i) => (i.id === id ? { ...i, sighting } : i)));
+    current.refresh();
   }
 
   // --- The panel ---
@@ -420,7 +429,7 @@ export function App() {
 
   const log = (
     <Incidents user={user} incidents={incidents} updated={updated} failed={failed} trail={focusTrail}
-      selected={selected} fresh={fresh} onSignIn={account.onSignIn} onLog={startLog} onSelect={showIncident} />
+      selected={selected} fresh={fresh} sightings={screen === "search" ? areas?.sightings ?? [] : []} onSignIn={account.onSignIn} onLog={startLog} onSelect={showIncident} />
   );
 
   function searchScreen() {
@@ -522,7 +531,7 @@ export function App() {
               onCentre={() => map && placeSpot(map.visibleCentre())} />
           )}
           {view === "form" && user && (
-            <IncidentForm draft={draft} name={user.name} onSave={save} onCancel={cancelLog}
+            <IncidentForm draft={draft} name={user.name} searching={judging} onSave={save} onCancel={cancelLog}
               onChange={(changes) => setDraft((d) => ({ ...d, ...changes }))}
               onChangeSpot={() => show("place")} />
           )}
@@ -547,7 +556,9 @@ export function App() {
             now={now} onChanged={team.refresh} onSent={setSent} onExpired={sessionEnded} />
         )} />
       )}
-      {open && createPortal(<IncidentDetail key={open.id} incident={open} onClose={() => {
+      {open && createPortal(<IncidentDetail key={open.id} incident={open}
+        state={areas?.sightings.find((s) => s.id === open.id)}
+        onSighting={judging ? (sighting) => setSighting(open.id, sighting) : null} onClose={() => {
         closeDetail();
         focusNext.current = `incident-${open.id}`;
       }} />, detailBox)}

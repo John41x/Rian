@@ -65,7 +65,7 @@ export function NewIncident({ search, details, centre }:
   }
   return (
     <div className="step">
-      <IncidentForm draft={draft} name={LEADER} onCancel={cancel} onChangeSpot={() => go("log/new")}
+      <IncidentForm draft={draft} name={LEADER} searching={false} onCancel={cancel} onChangeSpot={() => go("log/new")}
         onChange={(changes) => setDraft((d) => ({ ...d, ...changes }))}
         onSave={async (incident) => {
           const at: [number, number] = [incident.spot.lon, incident.spot.lat];

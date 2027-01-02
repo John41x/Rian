@@ -7,12 +7,16 @@ export interface Spot {
   lon: number;
 }
 
+// How sure the leader is that the person reported was the missing one. null: not a sighting.
+export type Sure = "maybe" | "probably" | "certain";
+
 export interface NewIncident {
   id: string; // made once per draft, so saving again can't log it twice
   report: string;
   reportedBy: string;
   occurredAt: string; // UTC
   spot: Spot;
+  sighting: Sure | null;
 }
 
 export interface Incident extends NewIncident {
@@ -79,6 +83,7 @@ interface Row {
   report: string;
   reported_by: string | null;
   occurred_at: string;
+  sighting: Sure | null;
   lat: number;
   lon: number;
   logged_by: string;
@@ -91,6 +96,7 @@ const incident = (row: Row): Incident => ({
   reportedBy: row.reported_by ?? "",
   occurredAt: row.occurred_at,
   spot: { lat: row.lat, lon: row.lon },
+  sighting: row.sighting,
   loggedBy: row.logged_by,
   loggedAt: row.logged_at,
 });
@@ -131,7 +137,16 @@ export const store = {
       report: added.report,
       reported_by: added.reportedBy,
       occurred_at: added.occurredAt,
+      sighting: added.sighting,
       ...added.spot,
     }));
+  },
+
+  async setSighting(trail: string, id: string, sighting: Sure | null): Promise<void> {
+    await request(`${log(trail)}/${id}/sighting`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sighting }),
+    });
   },
 };

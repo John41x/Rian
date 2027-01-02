@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Cancel, StepHeading } from "./common";
+import { SureChoice } from "./Sighting";
 import { fromZoneInput, toZoneInput } from "./format";
-import { ApiError, type NewIncident, type Spot } from "./store";
+import { ApiError, type NewIncident, type Spot, type Sure } from "./store";
 
 const LIMIT = 500;
 
@@ -14,9 +15,10 @@ export interface Draft {
   reportedBy: string;
   when: string; // wall-clock time in the trail's zone, as the input holds it
   whenEdited: boolean;
+  sighting: Sure | null;
 }
 
-export const emptyDraft: Draft = { id: "", spot: null, report: "", reportedBy: "", when: "", whenEdited: false };
+export const emptyDraft: Draft = { id: "", spot: null, report: "", reportedBy: "", when: "", whenEdited: false, sighting: null };
 
 export const typed = (draft: Draft) => !!(draft.report || draft.reportedBy || draft.whenEdited);
 
@@ -62,9 +64,10 @@ function notSaved(error: unknown) {
   return `Not saved. Try again. ${kept}`;
 }
 
-export function IncidentForm({ draft, name, onChange, onSave, onChangeSpot, onCancel }: {
+export function IncidentForm({ draft, name, searching, onChange, onSave, onChangeSpot, onCancel }: {
   draft: Draft;
   name: string;
+  searching: boolean; // a leader with a search open may say it was the missing person
   onChange: (changes: Partial<Draft>) => void;
   onSave: (incident: NewIncident) => Promise<void>;
   onChangeSpot: () => void;
@@ -99,6 +102,7 @@ export function IncidentForm({ draft, name, onChange, onSave, onChangeSpot, onCa
         reportedBy: draft.reportedBy.trim(),
         occurredAt: new Date(time).toISOString(),
         spot: draft.spot!,
+        sighting: searching ? draft.sighting : null,
       });
     } catch (error) {
       setFailure(notSaved(error));
@@ -140,6 +144,7 @@ export function IncidentForm({ draft, name, onChange, onSave, onChangeSpot, onCa
         <p id="when-zone" className="small">Sedona time (Arizona)</p>
         {errors.when && <p id="when-error" className="error">{errors.when}</p>}
       </div>
+      {searching && <SureChoice value={draft.sighting} onChange={(sighting) => onChange({ sighting })} />}
       <p className="small logger">{`Logged by ${name}`}</p>
       <div className="actions">
         {failure && <p className="error" role="alert">{failure}</p>}
