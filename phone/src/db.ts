@@ -24,6 +24,13 @@ db.execSync(`
     PRIMARY KEY (rescuer, at)
   );
   CREATE INDEX IF NOT EXISTS unsent ON points (rescuer, at) WHERE sent = 0;
+  CREATE TABLE IF NOT EXISTS reports (
+    id TEXT PRIMARY KEY, rescuer TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL,
+    assignment_id TEXT, lat REAL, lon REAL, accuracy REAL,
+    fix_at INTEGER,                        -- when the position was got
+    sent INTEGER NOT NULL DEFAULT 0,       -- 1: the service has it. 2: it wouldn't take it
+    hold_until INTEGER NOT NULL DEFAULT 0  -- not sent before this, so it can be undone
+  );
   CREATE TABLE IF NOT EXISTS kept (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `);
 
@@ -97,6 +104,8 @@ export function updateSession(rescuer: string, change: Change) {
 /** Forget a search that is over, once nothing is left to send and its note has been read. */
 export async function forget(rescuer: string) {
   db.runSync("DELETE FROM points WHERE rescuer = ?", rescuer);
+  db.runSync("DELETE FROM reports WHERE rescuer = ?", rescuer);
+  db.runSync("DELETE FROM kept WHERE key IN (?, ?)", `duty.${rescuer}`, `team.${rescuer}`);
   db.runSync("DELETE FROM sessions WHERE rescuer = ?", rescuer);
   await SecureStore.deleteItemAsync(tokenKey(rescuer));
 }
@@ -126,12 +135,53 @@ export function markSent(rescuer: string, points: Point[]) {
   changed();
 }
 
-export const lastPointAt = (rescuer: string) =>
-  db.getFirstSync<{ at: number | null }>("SELECT MAX(at) AS at FROM points WHERE rescuer = ?", rescuer)?.at ?? null;
+export const lastPoint = (rescuer: string) => db.getFirstSync<Point>(
+  "SELECT at, lat, lon, accuracy FROM points WHERE rescuer = ? ORDER BY at DESC LIMIT 1", rescuer);
 
-export const track = (rescuer: string): [number, number][] =>
-  db.getAllSync<{ lon: number; lat: number }>("SELECT lon, lat FROM points WHERE rescuer = ? ORDER BY at", rescuer)
-    .map(({ lon, lat }) => [lon, lat]);
+export const track = (rescuer: string) => db.getAllSync<{ at: number; lat: number; lon: number }>(
+  "SELECT at, lat, lon FROM points WHERE rescuer = ? ORDER BY at", rescuer);
+
+export type Kind = "heading" | "arrived" | "searched" | "cant_go" | "found";
+
+/** Something the rescuer said. */
+export interface Report {
+  id: string;
+  kind: Kind;
+  at: number;
+  assignment_id: string | null;
+  lat: number | null;
+  lon: number | null;
+  accuracy: number | null;
+  fix_at: number | null;
+  sent: number;
+  hold_until: number;
+}
+
+export function addReport(rescuer: string, report: Omit<Report, "sent">) {
+  db.withTransactionSync(() => {
+    // Saying something new settles what came before: it goes out first, and can't be undone.
+    db.runSync("UPDATE reports SET hold_until = 0 WHERE rescuer = ?", rescuer);
+    db.runSync("INSERT INTO reports (id, rescuer, kind, at, assignment_id, lat, lon, accuracy, fix_at, hold_until)"
+      + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", report.id, rescuer, report.kind, report.at, report.assignment_id,
+      report.lat, report.lon, report.accuracy, report.fix_at, report.hold_until);
+  });
+  changed();
+}
+
+/** In the order they were said. */
+export const reports = (rescuer: string) =>
+  db.getAllSync<Report>("SELECT * FROM reports WHERE rescuer = ? ORDER BY rowid", rescuer);
+
+export function markReport(id: string, sent: 1 | 2) {
+  db.runSync("UPDATE reports SET sent = ? WHERE id = ?", sent, id);
+  changed();
+}
+
+/** Take back a report that has not gone out. */
+export function dropReport(id: string) {
+  db.runSync("DELETE FROM reports WHERE id = ? AND sent = 0", id);
+  changed();
+}
 
 export function keep(key: string, value: unknown) {
   if (value === null) db.runSync("DELETE FROM kept WHERE key = ?", key);
