@@ -52,7 +52,6 @@ p, h1, h2, h3 { margin: 0; }
 .person.maplibregl-marker-anchor-right { flex-direction: row-reverse; }
 .person.maplibregl-marker-anchor-top span { text-align: center; }
 .person.maplibregl-marker-anchor-right span { text-align: right; }
-.seen-here span { text-align: right; }
 .seen-here i { width: 18px; height: 4px; border: 0; border-radius: 0; box-shadow: 0 0 0 2px var(--casing); }
 .mark.tag {
   padding: 4px 10px 4px 8px; font: 600 17px/1.2 Inter, system-ui, sans-serif; color: var(--ink);
@@ -60,6 +59,8 @@ p, h1, h2, h3 { margin: 0; }
 }
 .mark.tag.first { padding: 8px 16px 8px 12px; font-size: 28px; gap: 10px; }
 .mark.tag.first i { width: 14px; height: 30px; }
+.mark.tag span { padding: 0; background: none; box-shadow: none; }
+.mark.tag b { display: inline; }
 .mark.tag i { width: 10px; height: 20px; border: 1px solid var(--edge); border-radius: 2px; box-shadow: none; }
 .mark.tag.hovered { border-color: var(--muted); }
 .mark.tag.selected { border-color: var(--focus); z-index: 2; }
@@ -71,3 +72,8 @@ p, h1, h2, h3 { margin: 0; }
 :root[data-look="night"] .maplibregl-ctrl-attrib { background: var(--paper); }
 :root[data-look="night"] .maplibregl-ctrl-attrib a { color: var(--muted); }
 :root[data-look="night"] .maplibregl-ctrl-attrib-button { filter: invert(0.8); }
+
+.profile .sent { fill: none; stroke: var(--focus); stroke-width: 4; stroke-dasharray: 6 4; pointer-events: none; }
+.mark.spot i { width: 16px; height: 16px; background: var(--casing); border: 4px solid var(--ink); box-shadow: 0 0 0 2px var(--casing); }
+.mark.draft { cursor: grab; }
+.mark.draft i { width: 20px; height: 20px; background: var(--ink); border: 3px solid var(--casing); box-shadow: 0 0 0 3px var(--focus); }

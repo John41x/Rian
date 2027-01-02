@@ -1,7 +1,7 @@
 // The trail drawn as its real elevation, cut into sections at real junctions.
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { LAST_SEEN, RESCUERS, SEARCHED, SECTIONS, type SectionId } from "./examples";
+import { LAST_SEEN, RESCUERS, SEARCHED, SECTIONS, type Person, type Section, type SectionId } from "./examples";
 import { FEET_PER_METRE, geo, heightAt, LENGTH, level, PLACES, walk } from "./geo";
 
 const feet = (metres: number) => `${Math.round(metres * FEET_PER_METRE).toLocaleString("en-US")} ft`;
@@ -14,9 +14,13 @@ interface Props {
   me?: string; // on the phone: show this rescuer's progress instead of the odds
   onSelect?: (id: SectionId) => void;
   onHover?: (id: SectionId | null) => void;
+  list?: Section[];
+  people?: Person[];
+  seenAt?: number | null; // along this trail; null when they were last seen elsewhere
 }
 
-export function Profile({ from = 0, height, selected, hovered, me, onSelect, onHover }: Props) {
+export function Profile({ from = 0, height, selected, hovered, me, onSelect, onHover,
+  list = SECTIONS, people = RESCUERS, seenAt = LAST_SEEN.at }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -46,12 +50,12 @@ export function Profile({ from = 0, height, selected, hovered, me, onSelect, onH
   const area = (a: number, b: number, inset = 0) =>
     `${path(a, b)}L${x(b) - inset},${base}L${x(a) + inset},${base}Z`;
 
-  const sections = SECTIONS.filter((s) => s.id !== "off" && PLACES[s.id].line === "main")
+  const sections = list.filter((s) => s.id !== "off" && PLACES[s.id].line === "main")
     .map((s) => ({ ...s, ...PLACES[s.id as keyof typeof PLACES] }))
     .filter((s) => s.to > from)
     .sort((a, b) => a.from - b.from);
-  const seenX = x(LAST_SEEN.at);
-  const mine = RESCUERS.find((r) => r.name === me);
+  const seenX = x(seenAt ?? 0);
+  const mine = people.find((r) => r.name === me);
 
   return (
     <div ref={box} className="profile" style={{ height }}>
@@ -123,12 +127,20 @@ export function Profile({ from = 0, height, selected, hovered, me, onSelect, onH
             </g>
           )}
 
+          {seenAt !== null && (
           <g className="seen" aria-label="Last seen point">
-            <line x1={seenX} x2={seenX} y1={y(heightAt(LAST_SEEN.at)) - 17} y2={y(heightAt(LAST_SEEN.at)) + 8} />
-            <text x={seenX + 5} y={y(heightAt(LAST_SEEN.at)) - 9}>Last seen</text>
+            <line x1={seenX} x2={seenX} y1={y(heightAt(seenAt)) - 17} y2={y(heightAt(seenAt)) + 8} />
+            {/* The desk has more names over the line, so there it goes under. */}
+              <text x={seenX + 5} y={y(heightAt(seenAt)) + (me ? -9 : 22)}>Last seen</text>
           </g>
+          )}
 
-          {RESCUERS.filter((r) => r.line === "main" && r.at >= from).map((r) => (
+          {people.filter((r) => r.going).map((r) => (
+            // Where someone just sent still has to walk.
+            <path key={r.name} className="sent" d={path(Math.min(r.at, PLACES.upper.from), Math.max(r.at, PLACES.upper.from))} />
+          ))}
+
+          {people.filter((r) => r.line === "main" && r.at >= from).map((r) => (
             <g key={r.name} className={r.name === me ? "dot me" : "dot"}>
               <circle cx={x(r.at)} cy={y(heightAt(r.at))} r={r.name === me ? 7 : 5.5} />
               <text x={x(r.at)} y={y(heightAt(r.at)) - 12} textAnchor="middle">

@@ -78,3 +78,37 @@ export function walk(from: number, to: number) {
 // Five steps of the likelihood scale.
 export const level = (percent: number) =>
   percent < 8 ? 1 : percent < 13 ? 2 : percent < 20 ? 3 : percent < 30 ? 4 : 5;
+
+// Walking distance in metres between two points; Templeton leaves the main trail at the junction.
+export function apart(a: { line: string; at: number }, b: { line: string; at: number }) {
+  if (a.line === b.line) return Math.abs(a.at - b.at);
+  const toJunction = (p: { line: string; at: number }) =>
+    p.line === "main" ? Math.abs(p.at - data.junctions.templeton) : p.at;
+  return toJunction(a) + toJunction(b);
+}
+
+// The nearest point on any mapped trail, if one is within 50 m of the click.
+export function snap(click: Position) {
+  const scale = Math.cos((click[1] * Math.PI) / 180) * 111320;
+  const flat = ([x, y]: Position) => [(x - click[0]) * scale, (y - click[1]) * 110950];
+  let best = { metres: Infinity, point: click, name: "", main: false, at: 0 };
+  for (const feature of data.features) {
+    if (feature.geometry.type !== "LineString") continue;
+    const line = feature.geometry.coordinates as Position[];
+    const main = feature.properties.id === MAIN_WAY;
+    let walked = 0;
+    for (let i = 1; i < line.length; i++) {
+      const [ax, ay] = flat(line[i - 1]);
+      const [bx, by] = flat(line[i]);
+      const length = Math.hypot(bx - ax, by - ay);
+      const t = Math.max(0, Math.min(1, -(ax * (bx - ax) + ay * (by - ay)) / (length * length || 1)));
+      const off = Math.hypot(ax + (bx - ax) * t, ay + (by - ay) * t);
+      if (off < best.metres) {
+        const name = feature.properties.name ?? "an unnamed path";
+        best = { metres: off, point: between(line[i - 1], line[i], t), name, main, at: walked + length * t };
+      }
+      walked += length;
+    }
+  }
+  return best.metres <= 50 ? best : null;
+}

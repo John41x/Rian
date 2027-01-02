@@ -1,115 +1,146 @@
 import "./common";
 import "./desk.css";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { clock } from "../src/format";
-import { LAST_SEEN, NOTICE, NOW, SECTIONS, type Section, type SectionId } from "./examples";
-import { geo, level, PLACES, walk } from "./geo";
+import { FindBar, FindPanel } from "./desk/Find";
+import { NewIncident, Timeline } from "./desk/Log";
+import { Detail, Ranked } from "./desk/Ranked";
+import { routes, useSearch, type Search } from "./desk/search";
+import { Send, Undo } from "./desk/Send";
+import { Code, Review, SeenWhen, SeenWhere, Who } from "./desk/Start";
+import { NOTICE, NOW, SEARCHED, type SectionId } from "./examples";
+import { geo, PLACES, snap, walk } from "./geo";
 import { Profile } from "./Profile";
-import { TrailMap } from "./TrailMap";
+import { go, useRoute } from "./route";
+import { TrailMap, type MapData } from "./TrailMap";
 
 const minutesSince = (from: string) => Math.round((Date.parse(NOW) - Date.parse(from)) / 60000);
 const span = (minutes: number) => `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-const RANKED = [...SECTIONS].sort((a, b) => b.percent - a.percent);
-const LATER = "Next step in the design";
+const NOBODY: MapData["people"] = [];
 
-const Swatch = ({ percent }: { percent: number }) =>
-  <i className="swatch" style={{ background: `var(--like-${level(percent)})` }} aria-hidden="true" />;
-
-function TopStrip() {
+function TopStrip({ search, starting }: { search: Search; starting: boolean }) {
+  const name = search.person.description.trim();
   return (
     <header>
-      <h1>Missing hiker</h1>
-      <p>Last seen {clock(LAST_SEEN.time)}, {LAST_SEEN.place}</p>
-      <p><strong>{span(minutesSince(LAST_SEEN.time))}</strong> ago</p>
-      <p><strong>Dark for {Math.round(minutesSince(geo.sunset) / 60)} h</strong>, sunrise {clock(geo.sunrise)}</p>
+      {starting ? <h1>New search</h1> : (
+        <>
+          <h1>Missing hiker</h1>
+          {name && <p className="described" title={name}>{name}</p>}
+          <p>Last seen {clock(search.lastSeenTime)}, {search.lastSeen.place}</p>
+          <p><strong>{span(minutesSince(search.lastSeenTime))}</strong> ago</p>
+          <p><strong>Dark for {Math.round(minutesSince(geo.sunset) / 60)} h</strong>, sunrise {clock(geo.sunrise)}</p>
+        </>
+      )}
       <p className="notice-line">{NOTICE}</p>
     </header>
   );
 }
 
-function Detail({ section, onClose }: { section: Section; onClose: () => void }) {
-  const place = section.id === "off" ? null : PLACES[section.id];
-  const size = place?.line === "main" ? walk(place.from, place.to) : null;
-  const miles = place ? (place.to - place.from) / 1609.34 : 0;
-  return (
-    <aside aria-label={section.name}>
-      <div className="aside-top">
-        <h2>{section.name}</h2>
-        <button className="close" type="button" onClick={onClose}>Close</button>
-      </div>
-      <p className="big"><Swatch percent={section.percent} />{section.percent}%</p>
-      <p className="small">
-        {!place && "Not drawn on the map. "}
-        {place ? `Chance they are on this ${miles.toFixed(1)} mi stretch` : "Chance they are away from any trail"}
-        {size ? `, with ${size.climb} ft of climb` : ""}
-      </p>
-      <h3>Why this number</h3>
-      <ul className="reasons">
-        {section.reasons.map((r) => (
-          <li key={r.text}>
-            <span className="effect">{r.effect === "up" ? "↑ Raises" : "↓ Lowers"}</span>
-            <span>{r.text}</span>
-          </li>
-        ))}
-      </ul>
-      <h3>Last searched</h3>
-      <p>{section.searched}</p>
-      <h3>Assigned</h3>
-      <p>{section.assigned}</p>
-    </aside>
-  );
+// Where a click matched the trail, in words.
+function seenAt(at: [number, number]) {
+  const hit = snap(at);
+  if (!hit) return { at, place: "off trail", snapped: "", main: null };
+  const place = !hit.main ? `on ${hit.name}`
+    : hit.at < PLACES.middle.from ? "below Templeton junction"
+      : hit.at < PLACES.upper.from ? "below the upper fork" : "near the saddle";
+  return {
+    at: hit.point as [number, number], main: hit.main ? hit.at : null,
+    snapped: hit.name, place: hit.main ? place : "away from Cathedral Rock Trail",
+  };
 }
 
 function Desk() {
-  const [selected, setSelected] = useState<SectionId | null>(() => {
-    const asked = new URLSearchParams(location.search).get("section");
-    return SECTIONS.find((s) => s.id === asked)?.id ?? null;
-  });
+  const [page = "start", part, extra] = useRoute("start/who");
+  const search = useSearch();
   const [hovered, setHovered] = useState<SectionId | null>(null);
-  const section = SECTIONS.find((s) => s.id === selected);
+  const centre = useRef<(() => [number, number]) | null>(null);
+  const starting = page === "start";
+  const section = search.sections.find((s) => s.id === part);
+  const selected = (page === "search" || page === "send") && section ? section.id
+    : page === "find" && search.find ? "upper" : null;
+  const picking = page === "log" && part === "new";
+  const pickingSeen = starting && part === "seen";
+  const entry = page === "log" && part !== "new" ? search.log.find((e) => e.id === part) : undefined;
 
   useEffect(() => {
-    const close = (event: KeyboardEvent) => event.key === "Escape" && setSelected(null);
+    const close = (event: KeyboardEvent) => event.key === "Escape" && (page === "search" || page === "find") && go("search");
     addEventListener("keydown", close);
     return () => removeEventListener("keydown", close);
-  }, []);
+  }, [page]);
+  // A find can be opened straight from its address.
+  useEffect(() => { if (page === "find" && !search.find) search.findArrives(); }, [page]);
+
+  const { sent, find, seen, draft } = search;
+  const draftSpot = picking ? draft.spot : null;
+  const data = useMemo<MapData>(() => ({
+    sections: starting ? [] : search.sections,
+    people: starting ? NOBODY : search.people,
+    searched: starting ? [] : SEARCHED,
+    seen: starting && !seen ? null : { at: search.lastSeen.at, note: clock(search.lastSeenTime) },
+    routes: starting ? [] : routes(search),
+    pin: entry ? { at: entry.at, title: clock(entry.time), note: entry.place }
+      : page === "find" && search.find ? { at: search.log.find((e) => e.id === "find")?.at ?? search.lastSeen.at, title: "Find" } : null,
+    draft: draftSpot ? {
+      at: [draftSpot.lon, draftSpot.lat],
+      move: ([lon, lat]) => search.setDraft((d) => ({ ...d, spot: { lon, lat } })),
+    } : null,
+    // The search object is new on every render, so list what the map actually shows.
+  }), [starting, sent, find, seen, search.lastSeenTime, entry?.id, page, draftSpot]);
+
+  const onPick = pickingSeen ? (at: [number, number]) => search.setSeen(seenAt(at))
+    : picking && part === "new" && extra !== "details"
+      ? ([lon, lat]: [number, number]) => search.setDraft((d) => ({ ...d, spot: { lon, lat } }))
+      : undefined;
+  const live = !starting && page !== "log";
+  const aside = page === "send" && section ? <Send key={section.id} search={search} section={section} />
+    : page === "search" && section ? <Detail search={search} section={section} />
+      : page === "find" && search.find ? <FindPanel search={search} /> : null;
 
   return (
-    <div className={section ? "desk open" : "desk"}>
-      <TopStrip />
-      <nav aria-labelledby="next">
-        <h2 id="next">Search next</h2>
-        <ol>
-          {RANKED.map((s, i) => (
-            <li key={s.id} className={[s.id === selected && "selected", s.id === hovered && "hovered"].filter(Boolean).join(" ")}
-              onPointerEnter={() => setHovered(s.id)} onPointerLeave={() => setHovered(null)}>
-              <button type="button" className="pick" aria-pressed={s.id === selected} onClick={() => setSelected(s.id)}>
-                <span className="share"><b>{s.percent}%</b><Swatch percent={s.percent} /></span>
-                <span>
-                  <strong>{s.name}</strong>
-                  <span className="why">{s.reason}</span>
-                  <span className={s.who.includes("out of contact") ? "who lost" : "who"}>{s.who}</span>
-                </span>
-              </button>
-              {i === 0 && (
-                <button type="button" className="send" aria-disabled="true" title={LATER}>Send someone</button>
-              )}
-            </li>
-          ))}
-        </ol>
-        <p className="small total">All six areas add to 100%.</p>
+    <div className={aside ? "desk open" : "desk"}>
+      <TopStrip search={search} starting={starting} />
+      <nav aria-label={starting ? "New search" : "Search"}>
+        {!starting && !picking && (
+          <div className="tabs">
+            <button type="button" aria-current={page !== "log" ? "page" : undefined} onClick={() => go("search")}>Search next</button>
+            <button type="button" aria-current={page === "log" ? "page" : undefined} onClick={() => go("log")}>Log</button>
+          </div>
+        )}
+        {starting ? (
+          part === "seen" ? <SeenWhere search={search} onCentre={() => {
+            const at = centre.current?.();
+            if (at) search.setSeen(seenAt(at));
+          }} />
+            : part === "when" ? <SeenWhen search={search} />
+              : part === "review" ? <Review search={search} />
+                : part === "code" ? <Code /> : <Who search={search} />
+        ) : picking ? <NewIncident search={search} details={extra === "details"} centre={centre} />
+          : page === "log" ? <Timeline search={search} selected={part} />
+            : <Ranked search={search} selected={selected} hovered={hovered} onHover={setHovered} />}
       </nav>
       <main>
-        <TrailMap look="day" selected={selected} hovered={hovered} onSelect={setSelected} onHover={setHovered} />
-        <section className="strip" aria-label="Trail profile">
-          <p className="title-line"><strong>Cathedral Rock Trail</strong><span>Trailhead to saddle, {walk(0, PLACES.upper.to).miles.toFixed(1)} mi</span>
-            <span className="key"><i />Searched</span></p>
-          <Profile height={160} selected={selected} hovered={hovered} onSelect={setSelected} onHover={setHovered} />
-        </section>
+        <TrailMap look="day" data={data} selected={selected} hovered={hovered} centre={centre}
+          focus={entry?.at ?? null} onPick={onPick}
+          onSelect={live ? (id) => go(`search/${id}`) : undefined} onHover={setHovered} />
+        {!starting && (
+          <>
+            <FindBar search={search} />
+            <Undo search={search} />
+            <section className="strip" aria-label="Trail profile">
+              <p className="title-line"><strong>Cathedral Rock Trail</strong><span>Trailhead to saddle, {walk(0, PLACES.upper.to).miles.toFixed(1)} mi</span>
+                <span className="key"><i />Searched</span></p>
+              <Profile height={160} selected={selected} hovered={hovered} list={search.sections} people={search.people}
+                seenAt={search.lastSeen.main} onSelect={(id) => go(`search/${id}`)} onHover={setHovered} />
+            </section>
+          </>
+        )}
       </main>
-      {section && <Detail section={section} onClose={() => setSelected(null)} />}
+      {aside}
+      {!starting && !search.find && (
+        <button type="button" className="demo" onClick={() => search.findArrives()}>Demo: a find arrives</button>
+      )}
     </div>
   );
 }
