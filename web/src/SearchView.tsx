@@ -166,6 +166,7 @@ export function SearchList({ current, levels, who, selected, onSelect }: {
               <span>
                 <strong>{area.name}</strong>
                 <span className="why">{`${size(area)}, ${duration(area.hours)} to search`}</span>
+                {area.searched_at && <span className="why">{`Searched ${ago(area.searched_at)}`}</span>}
                 {who.has(area.id) && (
                   <span className={`who${who.get(area.id)!.lost ? " lost" : ""}`}>{who.get(area.id)!.text}</span>
                 )}
@@ -236,6 +237,12 @@ export function AreaDetail({ area, areas, level, team, onClose }: {
       {team}
       <h3>Why this number</h3>
       <ul className="reasons">{reasons(area).map((text) => <li key={text}>{text}</li>)}</ul>
+      {area.searched_at && (
+        <>
+          <h3>Searched</h3>
+          <p>{`Last walked ${ago(area.searched_at)}. If they were here, there was about a ${Math.max(5, Math.round(area.searched_share! * 20) * 5)}% chance of finding them, which lowers this number.`}</p>
+        </>
+      )}
       <h3>To search it</h3>
       <p>{`About ${duration(area.hours)}, `}{trail ? "walking the trail at 1.2 mph." : "at 0.6 mph in passes 20 m wide."}</p>
       <p>{`Chance per hour of searching: ${percent(perHour(area))}.`}</p>

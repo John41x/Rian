@@ -7,8 +7,9 @@ import { ApiError, post, request, type Spot, type User } from "./store";
 
 const METRES_PER_MILE = 1609.344;
 const SQUARE_METRES_PER_ACRE = 4046.856;
-// Opening the view and this often: the farthest they can have walked keeps growing.
-const EVERY_MS = 10 * 60 * 1000;
+// Opening the view and this often: more ground gets searched, and the farthest they can
+// have walked keeps growing.
+const EVERY_MS = 60 * 1000;
 export const SNAP_METRES = 50;
 
 export interface Search {
@@ -51,6 +52,9 @@ export interface AreaProps {
   far_m?: number;
   reachable_share?: number;
   ring_share?: number;
+  // Once rescuers have walked there: the chance they'd have found them, and when last.
+  searched_share?: number;
+  searched_at?: string;
 }
 
 export type Shape = LineString | MultiLineString | Polygon | MultiPolygon;
@@ -73,7 +77,13 @@ const searches = (trail: string) => `/api/v1/trails/${encodeURIComponent(trail)}
 export const searchApi = {
   open: (trail: string) => request<Search | null>(`${searches(trail)}/open`),
   one: (id: string) => request<Search>(`/api/v1/searches/${id}`),
-  areas: (id: string) => request<Areas>(`/api/v1/searches/${id}/areas`),
+  // Shapes never change during a search, so those already here are kept.
+  areas: async (id: string, held: Areas | null) => {
+    const latest = await request<Areas>(`/api/v1/searches/${id}/areas?shapes=${!held}`);
+    const shapes = new Map(held?.features.map((f) => [f.properties.id, f.geometry]));
+    return held ? { ...latest, features: latest.features.map((f) =>
+      ({ ...f, geometry: shapes.get(f.properties.id)! })) } : latest;
+  },
   start: (trail: string, { id, description, seenAt, spot }: NewSearch) =>
     post<Search>(searches(trail), { id, description, seen_at: seenAt, ...spot }),
   end: (id: string) => post<Search>(`/api/v1/searches/${id}/end`, {}),
@@ -96,6 +106,7 @@ export function useSearch(user: User | null, trail: string | undefined, onExpire
   const [failed, setFailed] = useState(false);
   const [updated, setUpdated] = useState<number | null>(null);
   const known = useRef<Search | null>(null);
+  const shaped = useRef<{ id: string; areas: Areas } | null>(null);
   const latest = useRef(0); // only the latest request may write
   const expired = useRef(onExpired);
   useEffect(() => {
@@ -117,10 +128,11 @@ export function useSearch(user: User | null, trail: string | undefined, onExpire
       let found = await searchApi.open(trail);
       const before = known.current;
       if (before && found?.id !== before.id) found = await searchApi.one(before.id);
-      const chances = found && await searchApi.areas(found.id);
+      const chances = found && await searchApi.areas(found.id, shaped.current?.id === found.id ? shaped.current.areas : null);
       if (turn !== latest.current) return;
       known.current = found;
       setSearch(found);
+      shaped.current = found && chances && { id: found.id, areas: chances };
       setAreas(chances);
       setFailed(false);
       setUpdated(Date.now());
