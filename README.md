@@ -25,6 +25,8 @@ check next. The first map is Cathedral Rock in Sedona.
 - A logged report can be marked as a sighting: maybe, probably or certain. That moves the
   chances, unless the hiker couldn't have walked there in time.
 - One log of the whole search: who was sent where, what they reported and every incident.
+- On the phone: the area to go to, the other rescuers, and buttons for heading there, I'm here,
+  area searched, can't go and found them. All of it works without signal.
 - Weather alerts, the next 12 hours and the last of the daylight above the search list,
   refreshed while the page stays open.
 - An Android app for rescuers (`phone/`): save a trail while there is signal, then see the map,
@@ -107,6 +109,11 @@ npx expo run:android --variant release                   # app and JavaScript in
 To join a search on the virtual phone, start one first (the website, or `POST
 /api/v1/trails/cathedral-rock/searches`). A leader finds its join code on the website
 under People. What the phone sends is at `/api/v1/searches/{id}/rescuers` and `/tracks`.
+
+Areas arrive with the reply to the track, about every 15 seconds. What the rescuer says is saved
+on the phone first and sent when there is signal. The "New area" notice comes from
+`phone/modules/rian-notify`, with no Google push service. After a force stop or a restart, nothing
+arrives or sends until Rian is opened again.
 
 To move the virtual phone, give it longitude, latitude and height. Android passes it on only
 while an app is asking for it:

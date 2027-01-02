@@ -29,7 +29,7 @@ before the next one starts.
 | --- | --- | --- | --- |
 | T-08 | Android app with offline map | Opens in airplane mode | done |
 | T-09 | Join by code, record GPS with the screen locked | Track survives losing signal | done |
-| T-10 | Teammates and assigned sections | Three virtual phones on one map | doing |
+| T-10 | Teammates and assigned sections | Three virtual phones on one map | done |
 | T-11 | Searched ground lowers the chance | Walk a section, others rise | done |
 
 ## Evidence
@@ -45,5 +45,5 @@ before the next one starts.
 | | Ticket | You can see | Status |
 | --- | --- | --- | --- |
 | T-15 | Command map | Run a search from a laptop | done |
-| T-16 | Practice search driven only by replayed GPS | One command runs it | todo |
+| T-16 | Practice search driven only by replayed GPS | One command runs it | doing |
 | T-18 | Public replay and write-up | A link anyone can open | todo |
