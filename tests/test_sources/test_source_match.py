@@ -14,24 +14,25 @@ def _inputs():
     return osm.parse(load("osm.json")), forest_service.parse(load("forest_service.json"))
 
 
-def _by_name(collection):
-    return {f["properties"]["name"]: f["properties"] for f in collection["features"]}
+def _by_id(collection):
+    return {f["properties"]["id"]: f["properties"] for f in collection["features"]}
 
 
-def test_castle_rock_social_trail_is_not_official():
-    trails = _by_name(match(*_inputs()))
-    assert trails["Castle Rock Social Trail"]["official"] is False
-    assert trails["Castle Rock Social Trail"]["official_number"] is None
-    assert 0.65 < trails["Castle Rock Social Trail"]["length_miles"] < 0.8
-    assert trails["Made in the Shade Trail"]["official"] is True
-    assert trails["Made in the Shade Trail"]["walkway"] is False
-    assert trails["Made in the Shade Trail"]["official_number"] == "173C"
-    assert "official" not in trails["Bell Rock"]  # peaks pass through untouched
+def test_cathedral_rock_trail_matches_170_and_side_paths_do_not():
+    trails = _by_id(match(*_inputs()))
+    main = trails[205239308]
+    assert (main["official"], main["official_number"]) == (True, "170")
+    assert 0.55 < main["length_miles"] < 0.62
+    assert main["walkway"] is False
+    for side_path in (980402417, 1358666903):
+        assert trails[side_path]["official"] is False
+        assert trails[side_path]["official_number"] is None
+    assert "official" not in trails[359263691]  # peaks pass through untouched
 
 
 def test_without_forest_service_data_official_is_unknown():
     osm_data, _ = _inputs()
-    assert _by_name(match(osm_data, None))["Castle Rock Social Trail"]["official"] is None
+    assert _by_id(match(osm_data, None))[205239308]["official"] is None
 
 
 def _line(lat_offset, **properties):

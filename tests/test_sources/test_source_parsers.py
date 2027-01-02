@@ -14,7 +14,7 @@ from src.sources import (
     news, osm, photos, water, weather,
 )
 from src.sources.base import new_client
-from src.sources.trails import CASTLE_ROCK
+from src.sources.trails import CATHEDRAL_ROCK
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -25,18 +25,19 @@ def load(name: str):
 
 def test_osm_keeps_walkable_lines_and_peaks():
     features = osm.parse(load("osm.json"))["features"]
-    names = {f["properties"]["name"] for f in features}
-    assert "Castle Rock Road" not in names
-    social = next(f for f in features if f["properties"]["name"] == "Castle Rock Social Trail")
-    assert social["geometry"]["type"] == "LineString"
-    assert social["properties"]["informal"] is True
-    assert social["properties"]["kind"] == "path"
-    assert social["properties"]["surface"] == "ground"
-    bell = next(f for f in features if f["properties"]["name"] == "Bell Rock")
-    assert bell["geometry"]["type"] == "Point"
-    assert bell["properties"]["ele"] == 1468
-    baby = next(f for f in features if f["properties"]["name"] == "Baby Bell Rock")
-    assert baby["properties"]["ele"] is None
+    ids = {f["properties"]["id"] for f in features}
+    assert 16867507 not in ids  # the street that is also called Cathedral Rock Trail
+    trail = next(f for f in features if f["properties"]["id"] == CATHEDRAL_ROCK.focus_way)
+    assert trail["geometry"]["type"] == "LineString"
+    assert trail["properties"]["name"] == "Cathedral Rock Trail"
+    assert trail["properties"]["informal"] is False
+    assert trail["properties"]["kind"] == "path"
+    assert trail["properties"]["surface"] == "ground"
+    peak = next(f for f in features if f["properties"]["name"] == "Cathedral Rock")
+    assert peak["geometry"]["type"] == "Point"
+    assert peak["properties"]["ele"] == 1500
+    unnamed = next(f for f in features if f["properties"]["id"] == 7313929527)
+    assert unnamed["properties"]["name"] is None
 
 
 @pytest.mark.parametrize("tags, walkway", [
@@ -55,10 +56,10 @@ def test_town_walkways_are_told_apart_from_trails(tags, walkway):
 
 def test_forest_service_names_and_uses():
     features = forest_service.parse(load("forest_service.json"))["features"]
-    shade = next(f["properties"] for f in features if f["properties"]["number"] == "173C")
-    assert shade["name"] == "Made In The Shade"
-    assert shade["length_miles"] > 1
-    assert shade["uses"] == []  # the sample says "N/A" throughout
+    cathedral = [f["properties"] for f in features if f["properties"]["number"] == "170"]
+    assert {p["name"] for p in cathedral} == {"Cathedral Rock"}
+    assert 0.55 < sum(p["length_miles"] for p in cathedral) < 0.65
+    assert cathedral[0]["uses"] == []  # the sample doesn't state any
     assert forest_service._uses({"bicycle_accpt_disc": "01/01-12/31"}) == ["Bicycles"]
 
 
@@ -123,9 +124,9 @@ def test_weather_next_hours_and_alerts():
 def test_water_latest_reading_and_missing_value():
     payload = load("water.json")
     data = water.parse(payload)
-    assert data["cfs"] == 0.15
-    assert data["name"] == "Dry Beaver Creek Near Rimrock, AZ"
-    assert data["time"].startswith("2027-01-01T17:45")
+    assert data["cfs"] == 36.3
+    assert data["name"] == "Oak Creek near Sedona"
+    assert data["time"].startswith("2027-01-01T18:45")
     payload["value"]["timeSeries"][0]["values"][0]["value"] = [{"value": "-999999", "dateTime": "x"}]
     assert water.parse(payload) is None
 
@@ -141,7 +142,7 @@ async def test_an_active_fire_comes_through_with_its_outline():
 
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json=load("fires.json")))
     async with new_client(transport=transport) as client:
-        result = await fires.fetch(client, CASTLE_ROCK)
+        result = await fires.fetch(client, CATHEDRAL_ROCK)
     assert (result.status, result.summary) == ("ok", "1 active wildfire within 30 km")
     [fire] = result.data["features"]
     assert fire["properties"] == {"name": "Fixture Fire", "acres": 1234.5}
@@ -149,7 +150,7 @@ async def test_an_active_fire_comes_through_with_its_outline():
 
 
 def test_daylight_matches_a_published_sunset():
-    data = daylight.parse(date(2027, 1, 2), CASTLE_ROCK.lat, CASTLE_ROCK.lon)
+    data = daylight.parse(date(2027, 1, 2), CATHEDRAL_ROCK.lat, CATHEDRAL_ROCK.lon)
     sunset = datetime.fromisoformat(data["sunset"])
     expected = datetime(2027, 1, 3, 0, 27, 39, tzinfo=timezone.utc)
     assert abs(sunset - expected) < timedelta(minutes=2)
@@ -164,12 +165,21 @@ def _headlines(file, places, max_age):
 
 
 def test_news_near_the_trail_needs_a_landmark_and_an_incident():
-    stories = _headlines("news_nearby.xml", CASTLE_ROCK.landmarks, news.NEARBY_MAX_AGE)
-    assert [s["title"] for s in stories] == ["Hiker rescued from side of Bell Rock near Sedona"]
-    # The 2018 rescue is older than five years; a longer limit lets it in.
-    older = _headlines("news_nearby.xml", CASTLE_ROCK.landmarks, timedelta(days=3650))
-    assert len(older) == 2
-    assert all(s["link"].startswith("https://") for s in older)
+    # A "Cathedral Rock" headline with no incident, a rescue with no landmark, a fall on
+    # an unnamed "Sedona trail" and a proposal story: none is about an incident here.
+    assert _headlines("news_nearby.xml", CATHEDRAL_ROCK.landmarks, news.NEARBY_MAX_AGE) == []
+    region = _headlines("news_nearby.xml", ("Sedona",), news.NEARBY_MAX_AGE)
+    assert [s["title"] for s in region] == [
+        "Sedona trail: Female hiker fell and sustained injuries, officials say"]
+
+
+def test_news_keeps_a_headline_naming_the_trail_within_the_age_limit():
+    xml = (b'<rss><channel><item><title>Lost hiker found on Cathedral Rock - Outlet</title>'
+           b'<link>https://example.org/a</link><pubDate>Fri, 04 Apr 2025 07:00:00 GMT</pubDate>'
+           b'<source>Outlet</source></item></channel></rss>')
+    [story] = news.parse(xml, NOW, CATHEDRAL_ROCK.landmarks, news.NEARBY_MAX_AGE)
+    assert (story["title"], story["outlet"]) == ("Lost hiker found on Cathedral Rock", "Outlet")
+    assert news.parse(xml, NOW, CATHEDRAL_ROCK.landmarks, timedelta(days=30)) == []
 
 
 def test_news_region_needs_the_region_and_an_incident_newest_first():
@@ -199,8 +209,8 @@ def test_news_lists_are_capped_and_not_repeated():
 
 
 def test_news_query_is_built_from_the_trail():
-    assert news.nearby_query(CASTLE_ROCK).startswith('("Castle Rock" OR "Bell Rock" OR "Courthouse Butte") Sedona (')
-    assert news.region_query(CASTLE_ROCK) == "sedona hiker rescue"
+    assert news.nearby_query(CATHEDRAL_ROCK).startswith('("Cathedral Rock") Sedona (')
+    assert news.region_query(CATHEDRAL_ROCK) == "sedona hiker rescue"
 
 
 def test_news_refuses_a_doctype():
@@ -250,6 +260,6 @@ async def test_fetch_sends_the_generic_user_agent_and_reports_no_fires():
         return httpx.Response(200, json={"features": []})
 
     async with new_client(transport=httpx.MockTransport(handler)) as client:
-        result = await fires.fetch(client, CASTLE_ROCK)
+        result = await fires.fetch(client, CATHEDRAL_ROCK)
     assert (result.status, result.summary) == ("empty", "No active wildfires within 30 km")
     assert seen == ["trail-data-client/1.0"]

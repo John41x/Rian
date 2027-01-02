@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from src.sources import ingest as ingest_module
 from src.sources import server, weather
 from src.sources.base import SourceResult, get, new_client
-from src.sources.trails import CASTLE_ROCK
+from src.sources.trails import CATHEDRAL_ROCK
 
 OLD = "2020-01-01T00:00:00+00:00"
 
@@ -26,7 +26,7 @@ def fake_source(key, calls, data=None, fail=False):
 
 
 async def run(tmp_path):
-    return {r.key: r async for r in ingest_module.ingest(CASTLE_ROCK, tmp_path)}
+    return {r.key: r async for r in ingest_module.ingest(CATHEDRAL_ROCK, tmp_path)}
 
 
 def use(monkeypatch, *sources, max_age=3600):
@@ -110,7 +110,7 @@ async def test_no_trail_map_without_openstreetmap(tmp_path, monkeypatch):
 def test_load_streams_each_source_then_done(tmp_path, monkeypatch):
     use(monkeypatch, fake_source("weather", []), fake_source("water", [], fail=True))
     monkeypatch.setattr(ingest_module, "cache_folder", lambda trail: tmp_path)
-    response = TestClient(server.app).get("/api/trails/castle-rock/load")
+    response = TestClient(server.app).get("/api/trails/cathedral-rock/load")
     assert response.headers["content-type"].startswith("text/event-stream")
     events = [block.split("\n") for block in response.text.strip().split("\n\n")]
     assert [e[0] for e in events] == ["event: source", "event: source", "event: done"]
@@ -122,6 +122,6 @@ def test_unknown_trail_is_404_and_list_and_page_work():
     client = TestClient(server.app)
     assert client.get("/api/trails/nowhere/load").status_code == 404
     [trail] = client.get("/api/trails").json()
-    assert (trail["slug"], trail["name"]) == ("castle-rock", "Castle Rock")
+    assert (trail["slug"], trail["name"]) == ("cathedral-rock", "Cathedral Rock")
     assert client.get("/").status_code == 200
     assert client.get("/static/app.js").status_code == 200
